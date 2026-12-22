@@ -60,6 +60,8 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 		slog.Warn("Failed to get Google Drive info", "error", err)
 	}
 
+	driveName = utils.SafeFileName(driveName)
+
 	var name string
 	task.Mu.Lock()
 	if driveName != "" && (task.FileName == "" || task.FileName == "download" || utils.GetFileNameFromURL(task.URL) == task.FileName) {

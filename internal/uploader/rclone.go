@@ -144,6 +144,8 @@ func (r *RcloneUploader) uploadToDest(ctx context.Context, task *domain.Task, up
 		// no --progress: its \r-overwrite output starves our line parser in Docker (watchdog killed healthy uploads)
 		"--stats", "1s",
 		"--stats-one-line",
+		// ERROR is printed at every --log-level; without stats lines the watchdog kills healthy uploads
+		"--stats-log-level", "ERROR",
 		"--transfers", r.cfg.RcloneTransfers,
 		"--checkers", r.cfg.RcloneCheckers,
 		"--drive-chunk-size", r.cfg.RcloneDriveChunkSize,
@@ -181,16 +183,8 @@ func (r *RcloneUploader) uploadToDest(ctx context.Context, task *domain.Task, up
 	}
 
 	done := make(chan struct{})
-	progressDone := make(chan struct{})
 	lastActivity := time.Now()
 	var activityMu sync.Mutex
-	var estimateWg sync.WaitGroup
-
-	estimateWg.Add(1)
-	go func() {
-		defer estimateWg.Done()
-		r.estimateUploadProgress(totalSize, onProgress, progressDone)
-	}()
 
 	wrappedOnProgress := func(up ProgressUpdate) {
 		activityMu.Lock()
@@ -232,8 +226,6 @@ func (r *RcloneUploader) uploadToDest(ctx context.Context, task *domain.Task, up
 
 	err = cmd.Wait()
 	close(done)
-	close(progressDone)
-	estimateWg.Wait()
 
 	if err != nil {
 		metrics.UploadDuration.WithLabelValues("rclone", "failed").Observe(time.Since(startTime).Seconds())
@@ -322,55 +314,6 @@ func (r *RcloneUploader) UploadToCustomDest(ctx context.Context, content io.Read
 	}
 	slog.Info("Upload to custom dest completed", "dest", dest, "fileName", fileName)
 	return nil
-}
-
-func (r *RcloneUploader) estimateUploadProgress(totalSize int64, onProgress func(ProgressUpdate), done chan struct{}) {
-	const estimatedSpeedBytesPerSec = 3.5 * 1024 * 1024
-
-	if totalSize <= 0 {
-		return
-	}
-
-	estimatedTotalSeconds := float64(totalSize) / estimatedSpeedBytesPerSec
-	if estimatedTotalSeconds < 3 {
-		return
-	}
-
-	startTime := time.Now()
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-done:
-			return
-		case <-ticker.C:
-			elapsed := time.Since(startTime).Seconds()
-
-			estimatedProgress := (elapsed / estimatedTotalSeconds) * 100
-			if estimatedProgress > 95 {
-				estimatedProgress = 95
-			}
-
-			estimatedUploaded := int64(elapsed * estimatedSpeedBytesPerSec)
-			if estimatedUploaded > totalSize {
-				estimatedUploaded = totalSize
-			}
-
-			remainingSeconds := estimatedTotalSeconds - elapsed
-			if remainingSeconds < 0 {
-				remainingSeconds = 0
-			}
-
-			onProgress(ProgressUpdate{
-				Progress:     estimatedProgress,
-				UploadedSize: estimatedUploaded,
-				TotalSize:    totalSize,
-				Speed:        int64(estimatedSpeedBytesPerSec),
-				ETA:          time.Duration(remainingSeconds) * time.Second,
-			})
-		}
-	}
 }
 
 func (r *RcloneUploader) GenerateRcloneLink(ctx context.Context, task *domain.Task, configPath string, isDirUpload bool) {

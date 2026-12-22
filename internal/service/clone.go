@@ -86,6 +86,8 @@ func (s *BotService) cloneWithRclone(task *Task) {
 		return
 	}
 
+	driveName = utils.SafeFileName(driveName)
+
 	var name string
 	task.Update(func() {
 		if (task.FileName == "cloning..." || task.FileName == "") && driveName != "" {

@@ -140,6 +140,11 @@ func TestHandleTasks_BadRequests(t *testing.T) {
 	s.handleTasks(rec, req)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Contains(t, rec.Body.String(), "URL is required")
+
+	req = httptest.NewRequest("POST", "/api/tasks", strings.NewReader(`{"url":"file:///app/config/rclone.conf"}`))
+	rec = httptest.NewRecorder()
+	s.handleTasks(rec, req)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
 func TestRequireAuth_RejectsUnexpectedAlg(t *testing.T) {

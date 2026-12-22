@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/repository"
+	"zee-mirror/pkg/utils"
 )
 
 const schedulerPollInterval = 30 * time.Second
@@ -54,6 +56,14 @@ func (s *Scheduler) processDue(ctx context.Context) {
 }
 
 func (s *Scheduler) executeScheduled(ctx context.Context, st domain.ScheduledTask) error {
+	// Rows saved before /schedule validated URLs may hold file:// paths; drop them, or they retry forever.
+	if !utils.IsValidURL(st.URL) {
+		if err := s.repo.DeleteScheduled(ctx, st.ID); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: scheduled URL rejected", domain.ErrInvalidInput)
+	}
+
 	task, err := s.manager.CreateTask(
 		domain.TaskType(st.TaskType),
 		st.URL,
