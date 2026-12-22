@@ -147,6 +147,17 @@ func SanitizeFileName(filename string) string {
 	return filename
 }
 
+// SafeFileName keeps an untrusted name inside its folder: separators become "_".
+// It returns "" for names that mean a parent folder, also once the extension is
+// cut off ("...zip"), because extraction uses the bare name as a folder.
+func SafeFileName(name string) string {
+	name = strings.NewReplacer("/", "_", "\\", "_", "\x00", "_").Replace(name)
+	if name == "." || name == ".." || strings.TrimSuffix(name, filepath.Ext(name)) == ".." {
+		return ""
+	}
+	return name
+}
+
 func ExtractURLFromText(text string) string {
 	matches := textURLRe.FindStringSubmatch(text)
 	if len(matches) > 0 {

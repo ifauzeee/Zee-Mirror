@@ -188,3 +188,24 @@ func TestFallbackDests(t *testing.T) {
 		}
 	}
 }
+
+func TestUpload_StatsLinesIgnoreLogLevel(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	var uploadArgs []string
+	run := fakeTool(0, "http://fake.link\n", statsLine)
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if args[0] == "copy" {
+			uploadArgs = args
+		}
+		return run(ctx, name, args...)
+	}
+
+	r, task := testUploader(t)
+	if err := r.Upload(context.Background(), task, func(ProgressUpdate) {}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(uploadArgs, " "), "--stats-log-level ERROR") {
+		t.Fatalf("stats would be hidden and the watchdog would kill the upload: %v", uploadArgs)
+	}
+}

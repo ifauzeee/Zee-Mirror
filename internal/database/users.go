@@ -12,7 +12,7 @@ func (db *DB) GetByID(ctx context.Context, id int64) (*domain.User, error) {
 	var expiresAt sql.NullTime
 
 	err := db.QueryRowContext(ctx, `
-		SELECT username, role, language, max_daily_tasks, max_daily_bandwidth, expires_at, created_at 
+		SELECT COALESCE(username, ''), role, language, max_daily_tasks, max_daily_bandwidth, expires_at, created_at 
 		FROM users WHERE id = $1
 	`, id).Scan(&u.Username, &u.Role, &u.Language, &u.MaxDailyTasks, &u.MaxDailyBandwidth, &expiresAt, &u.CreatedAt)
 

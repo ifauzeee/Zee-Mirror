@@ -677,3 +677,22 @@ func TestCopyFileAndCalculateDirSize(t *testing.T) {
 		t.Errorf("CalculateDirSize = %d; want %d", size, int64(len(want))*2)
 	}
 }
+
+func TestSafeFileName(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                          "",
+		".":                         "",
+		"..":                        "",
+		"...":                       "",
+		"...zip":                    "",
+		"../../config/rclone.conf":  ".._.._config_rclone.conf",
+		`..\x`:                      ".._x",
+		"/etc/passwd":               "_etc_passwd",
+		"Film: Bagian 2 (2024).mkv": "Film: Bagian 2 (2024).mkv",
+		".bashrc":                   ".bashrc",
+	} {
+		if got := SafeFileName(in); got != want {
+			t.Errorf("SafeFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

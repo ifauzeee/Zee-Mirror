@@ -337,6 +337,17 @@ func (s *BotService) SyncUser(user *tgbotapi.User) {
 
 	ctx := context.Background()
 	existing, err := s.DB.GetByID(ctx, user.ID)
+	if err == nil && existing != nil {
+		if existing.Username != user.UserName {
+			existing.Username = user.UserName
+			_ = s.DB.Upsert(ctx, *existing)
+		}
+		return
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		slog.Error("Failed to load user, not overwriting it", "error", err, "userID", user.ID)
+		return
+	}
 
 	role := "user"
 	if s.Auth.IsPrivileged(user.ID) {
@@ -347,29 +358,14 @@ func (s *BotService) SyncUser(user *tgbotapi.User) {
 		}
 	}
 
-	lang := "id"
-	maxTasks := s.Config.DefaultMaxDailyTasks
-	maxBandwidth := s.Config.DefaultMaxDailyBandwidth
-	createdAt := time.Now()
-
-	if err == nil && existing != nil {
-		lang = existing.Language
-		if existing.Role == "owner" || existing.Role == "authorized" {
-			role = existing.Role
-		}
-		maxTasks = existing.MaxDailyTasks
-		maxBandwidth = existing.MaxDailyBandwidth
-		createdAt = existing.CreatedAt
-	}
-
 	_ = s.DB.Upsert(ctx, domain.User{
 		ID:                user.ID,
 		Username:          user.UserName,
 		Role:              role,
-		Language:          lang,
-		CreatedAt:         createdAt,
-		MaxDailyTasks:     maxTasks,
-		MaxDailyBandwidth: maxBandwidth,
+		Language:          "id",
+		CreatedAt:         time.Now(),
+		MaxDailyTasks:     s.Config.DefaultMaxDailyTasks,
+		MaxDailyBandwidth: s.Config.DefaultMaxDailyBandwidth,
 		IsActive:          true,
 	})
 }

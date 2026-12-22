@@ -20,6 +20,7 @@ import (
 	"zee-mirror/internal/recovery"
 	"zee-mirror/internal/repository"
 	"zee-mirror/internal/uploader"
+	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/registry"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -404,6 +405,7 @@ func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatI
 		return nil, err
 	}
 
+	fileName = utils.SafeFileName(fileName)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	task := &Task{
@@ -486,6 +488,7 @@ func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64,
 }
 
 func (tm *TaskManager) CreatePlaylistSubTask(parent *Task, url, fileName string, index, total int, taskType TaskType) (*Task, error) {
+	fileName = utils.SafeFileName(fileName)
 	ctx, cancel := context.WithCancel(parent.Ctx)
 
 	task := &Task{

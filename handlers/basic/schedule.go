@@ -8,6 +8,7 @@ import (
 
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/google/uuid"
@@ -23,6 +24,10 @@ func HandleSchedule(s *service.BotService, message *tgbotapi.Message, args strin
 	taskType := parts[0]
 	timeStr := parts[1]
 	url := parts[2]
+	if !utils.IsValidURL(url) {
+		s.Reply(message, "❌ URL tidak valid\\. Gunakan link http, https, ftp, atau magnet\\.")
+		return
+	}
 	var fileName string
 	if len(parts) > 3 {
 		fileName = strings.Join(parts[3:], " ")

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"zee-mirror/internal/domain"
+	"zee-mirror/pkg/utils"
 )
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
@@ -24,6 +25,10 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.URL == "" {
 			http.Error(w, "URL is required", http.StatusBadRequest)
+			return
+		}
+		if !utils.IsValidURL(req.URL) {
+			http.Error(w, "URL must be http, https, ftp or magnet", http.StatusBadRequest)
 			return
 		}
 		if req.Type == "" {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 	"zee-mirror/internal/config"
+	"zee-mirror/pkg/utils"
 
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
@@ -182,23 +183,9 @@ func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(do
 
 	inputPeer = peer.InputPeer()
 
-	msgs, err := u.Client.API().MessagesGetMessages(ctx, []tg.InputMessageClass{
-		&tg.InputMessageID{ID: msgID},
-	})
+	msgs, err := getChannelMessage(ctx, u.Client.API(), inputPeer, msgID)
 	if err != nil {
-		if channel, ok := inputPeer.(*tg.InputPeerChannel); ok {
-			channelsMsgs, err2 := u.Client.API().ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
-				Channel: &tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash},
-				ID:      []tg.InputMessageClass{&tg.InputMessageID{ID: msgID}},
-			})
-			if err2 == nil {
-				msgs = channelsMsgs
-			} else {
-				return "", err2
-			}
-		} else {
-			return "", err
-		}
+		return "", err
 	}
 
 	var media tg.MessageMediaClass
@@ -237,7 +224,9 @@ func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(do
 			totalSize = d.Size
 			for _, attr := range d.Attributes {
 				if fn, ok := attr.(*tg.DocumentAttributeFilename); ok {
-					outPath = filepath.Join(outputDir, fn.FileName)
+					if name := utils.SafeFileName(fn.FileName); name != "" {
+						outPath = filepath.Join(outputDir, name)
+					}
 					break
 				}
 			}
@@ -268,6 +257,19 @@ func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(do
 	}
 
 	return outPath, nil
+}
+
+// getChannelMessage must not fall back to messages.getMessages: that method looks the
+// ID up in the account's private chats and groups, not in the linked channel.
+func getChannelMessage(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, msgID int) (tg.MessagesMessagesClass, error) {
+	channel, ok := peer.(*tg.InputPeerChannel)
+	if !ok {
+		return nil, fmt.Errorf("link does not point to a channel or supergroup")
+	}
+	return api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
+		Channel: &tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash},
+		ID:      []tg.InputMessageClass{&tg.InputMessageID{ID: msgID}},
+	})
 }
 
 type ProgressWriter struct {

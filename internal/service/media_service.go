@@ -184,7 +184,7 @@ func (s *BotService) DownloadTelegramFile(fileID, fileName string) (string, erro
 		return "", err
 	}
 
-	if fileName == "" {
+	if fileName = utils.SafeFileName(fileName); fileName == "" {
 		fileName = filepath.Base(file.FilePath)
 	}
 
