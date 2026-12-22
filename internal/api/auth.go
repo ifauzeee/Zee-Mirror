@@ -32,18 +32,6 @@ func (s *Server) validDashboardToken(tokenStr string) bool {
 	return err == nil && token.Valid
 }
 
-// userKeyRoutes are the only routes a per-user API key may call, read-only.
-// Everything else (config, users, files, tools) needs the dashboard token.
-var userKeyRoutes = map[string]bool{"/api/tasks": true, "/api/stats": true}
-
-func (s *Server) validUserKey(r *http.Request, key string) bool {
-	if key == "" || r.Method != http.MethodGet || !userKeyRoutes[r.URL.Path] {
-		return false
-	}
-	u, err := s.Service.DB.GetUserByAPIKey(r.Context(), key)
-	return err == nil && u != nil && u.IsActive
-}
-
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Bearer takes the JWT from /api/login or the raw token (what a Prometheus scraper can send).
@@ -52,8 +40,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		key := r.Header.Get("X-API-Key")
-		if s.validDashboardToken(key) || s.validUserKey(r, key) {
+		if s.validDashboardToken(r.Header.Get("X-API-Key")) {
 			next(w, r)
 			return
 		}

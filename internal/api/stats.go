@@ -5,10 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 	"zee-mirror/plugins/torrent"
 
@@ -72,66 +68,4 @@ func systemInfo(cpuWait time.Duration) map[string]interface{} {
 		info["arch"] = h.KernelArch
 	}
 	return info
-}
-
-func (s *Server) handleSystem(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(systemInfo(time.Second)); err != nil {
-		slog.Error("Failed to encode system response", "error", err)
-	}
-}
-
-func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	weekly, _ := s.Service.DB.GetWeeklyStats(ctx)
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(weekly); err != nil {
-		slog.Error("Failed to encode analytics response", "error", err)
-	}
-}
-
-func (s *Server) handleLogs(w http.ResponseWriter, _ *http.Request) {
-	logPath := filepath.Clean(filepath.Join(s.Service.Config.ConfigDir, "zee-mirror.log"))
-	if !strings.HasPrefix(logPath, filepath.Clean(s.Service.Config.ConfigDir)) {
-		http.Error(w, "Access denied", http.StatusForbidden)
-		return
-	}
-
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		http.Error(w, "Failed to read logs", http.StatusInternalServerError)
-		return
-	}
-
-	lines := strings.Split(string(data), "\n")
-	start := len(lines) - 101
-	if start < 0 {
-		start = 0
-	}
-	lastLines := lines[start:]
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]interface{}{
-		"logs": strings.Join(lastLines, "\n"),
-	}); err != nil {
-		slog.Error("Failed to encode logs response", "error", err)
-	}
-}
-
-func (s *Server) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	if offset < 0 {
-		offset = 0
-	}
-	entries, err := s.Service.DB.ListAuditLogs(r.Context(), limit, offset)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(entries)
 }

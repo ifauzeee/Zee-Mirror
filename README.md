@@ -673,7 +673,7 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 - CPU, RAM, and disk usage
 - Basic bot statistics
 
-User management, file browsing, configuration, and analytics are done through the bot commands (see [Bot Commands](#-bot-commands)). The matching REST endpoints still exist (see below) if you want to build your own client.
+User management and statistics are done through the bot commands (see [Bot Commands](#-bot-commands)).
 
 ### Real-time updates
 
@@ -685,72 +685,20 @@ The page keeps a WebSocket connection to `/api/ws` and receives task and system 
 
 ## 📡 REST API
 
-> The backend exposes a comprehensive RESTful API on port `:8080` (internal). All endpoints require `WEB_DASHBOARD_TOKEN` authentication.
-
-<details open>
-<summary><b>📋 All API Endpoints</b></summary>
-<br>
-
-**System & Monitoring**
+The API listens on port `:8080` inside the container and only covers what the web page needs.
 
 | Method | Endpoint | Description |
 |:------:|----------|-------------|
-| `GET` | `/api/health` | Health check — returns status of all components |
-| `GET` | `/api/stats` | Aggregated system statistics |
-| `GET` | `/api/system` | Real-time CPU, RAM, Disk usage, and uptime |
-| `GET` | `/api/analytics` | Download/upload analytics data for chart display |
-| `GET` | `/api/logs` | Retrieve recent application log entries |
-| `GET` | `/metrics` | Prometheus metrics endpoint. Needs auth: scrape with `authorization: { credentials: <WEB_DASHBOARD_TOKEN> }` (Bearer) |
+| `POST` | `/api/login` | Exchange `WEB_DASHBOARD_TOKEN` (`X-API-Key`) for a JWT valid 24 hours |
+| `GET` | `/api/tasks` | List active tasks |
+| `POST` | `/api/tasks` | Start a mirror task from a URL (`{"url": "..."}`) |
+| `DELETE` | `/api/tasks?id=` | Cancel a task |
+| `GET` | `/api/stats` | Bot statistics |
+| `GET` | `/api/ws?token=` | WebSocket with live task and system updates |
+| `GET` | `/api/health` | Health check, no login |
+| `GET` | `/metrics` | Prometheus metrics. Scrape with `authorization: { credentials: <WEB_DASHBOARD_TOKEN> }` (Bearer) |
 
-**Task Management**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/api/tasks` | List all active and recently completed tasks |
-
-**File Management**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/api/explorer` | Browse local server files with status, size, and type info |
-| `GET` | `/api/explorer/remote` | Browse remote cloud storage files via rclone |
-| `GET` | `/api/remote-link` | Generate a direct download link for a remote file |
-| `POST` | `/api/upload` | Upload a file from your browser to the server |
-| `POST` | `/api/wipe-orphans` | Clean up orphaned files from the download directory |
-
-**User Management**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/api/users` | List all registered users with roles, limits, and stats |
-| `POST` | `/api/users` | Create a new user with specified role and limits |
-| `PUT` | `/api/users` | Update user details (role, limits, expiration) |
-| `DELETE` | `/api/users` | Delete a user from the database |
-
-**Configuration**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/api/settings` | Read current bot settings |
-| `PUT` | `/api/settings` | Update bot settings (applies immediately) |
-| `GET` | `/api/config` | Read runtime configuration |
-| `PUT` | `/api/config` | Update runtime configuration |
-
-**Torrent Management**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/api/torrent/session` | Current torrent session info |
-| `GET` | `/api/torrent/files` | List files within a torrent for selective download |
-| `POST` | `/api/torrent/start` | Start downloading selected torrent files |
-
-**Real-time**
-
-| Method | Endpoint | Description |
-|:------:|----------|-------------|
-| `GET` | `/ws` | WebSocket connection for live task/system updates |
-
-</details>
+Everything except login and health needs `WEB_DASHBOARD_TOKEN` (or the JWT from login).
 
 <br>
 

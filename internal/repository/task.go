@@ -14,7 +14,6 @@ type TaskRepository interface {
 	UpdateStatus(ctx context.Context, id, status, err string) error
 	SetNotifyURLByUser(ctx context.Context, userID int64, url string) error
 	UpdateMD5(ctx context.Context, id, md5 string) error
-	ListTasks(ctx context.Context, filter domain.TaskFilter) ([]domain.TaskRecord, error)
 	DeleteOld(ctx context.Context, before string) (int, error)
 
 	GetBotStats(ctx context.Context) (map[string]interface{}, error)
@@ -39,8 +38,6 @@ type UserRepository interface {
 	SetExpiration(ctx context.Context, id int64, expiresAt time.Time) error
 	SetLanguage(ctx context.Context, id int64, lang string) error
 	GetAll(ctx context.Context) ([]domain.User, error)
-	GetUserByAPIKey(ctx context.Context, apiKey string) (*domain.User, error)
-	SetAPIKey(ctx context.Context, id int64, apiKey string) error
 	GetCount(ctx context.Context) (int, error)
 	Delete(ctx context.Context, id int64) error
 }
@@ -59,7 +56,6 @@ type ScheduledTaskRepository interface {
 
 type AuditRepository interface {
 	LogAudit(ctx context.Context, entry domain.AuditEntry) error
-	ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditEntry, error)
 }
 
 type FullRepository interface {
