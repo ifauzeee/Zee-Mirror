@@ -1,0 +1,85 @@
+# Binaries
+/zee-mirror
+/zee-mirror.exe
+/zee-mirror-bot
+/zee-mirror-tmp
+/tmp.exe
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Environment files
+.env
+*.env.local
+
+# Dashboard
+/dist/
+.eslintcache
+.stylelintcache
+
+# Config files with credentials
+config/rclone.conf
+config/cookies.txt
+config/*.json
+!config/*.example
+
+# Download temporary files
+downloads/
+*.torrent
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.task/
+repomix-output.xml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+
+# Test coverage
+coverage
+coverage.out
+coverage.html
+*.cover
+/service_cover
+
+# Logs
+*.log
+logs/
+logs.txt
+logs_v2.txt
+
+# Database
+config/*.db
+config/*.db-journal
+config/*.db-shm
+config/*.db-wal
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Superpowers planning docs (not for public repo)
+docs/superpowers/
+
+# Temp
+tmp/
+temp/
+*.tmp
+config/aria2.session
+
+# Tooling state
+.omo/
+*.tsbuildinfo

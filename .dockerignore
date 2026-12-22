@@ -1,0 +1,51 @@
+.git
+.gitignore
+.github/
+.env
+.env.*
+!.env.example
+README.md
+LICENSE
+*.md
+Taskfile.yml
+.golangci.yml
+
+# Config with credentials
+config/rclone.conf
+config/cookies.txt
+config/*.json
+config/*.db*
+
+# Downloads
+downloads/
+*.torrent
+
+# IDE
+.idea/
+.vscode/
+.task/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Test files & coverage
+*_test.go
+coverage.out
+coverage
+coverage.html
+
+# Build artifacts
+bin/
+dist/
+tmp/
+temp/
+*.exe
+*.dll
+*.so
+*.dylib
+

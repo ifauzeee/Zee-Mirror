@@ -1,0 +1,66 @@
+name: Zee-Mirror CI/CD
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  backend-quality:
+    name: Backend Quality & Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Install dependencies
+        run: go mod download
+
+      - name: Run GolangCI-Lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.13
+
+      - name: Security Audit (govulncheck)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          govulncheck ./...
+
+      - name: Run Tests
+        run: go test -v -shuffle=on -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Coverage Summary
+        run: go tool cover -func=coverage.out | tail -n 1
+
+      - name: Coverage Gate
+        run: |
+          TOTAL=$(go tool cover -func=coverage.out | grep total | awk '{gsub(/%/,"",$3); print $3}')
+          echo "Total coverage: ${TOTAL}%"
+          # Ratchet policy: raise this floor as coverage grows. Measured 11.9% on 2026-08-25.
+          awk -v t="$TOTAL" 'BEGIN { if (t+0 < 11) { print "::error::Coverage " t "% is below the 11% floor"; exit 1 } }'
+
+  build-docker:
+    name: Build Docker Image
+    needs: [backend-quality]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and Load
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false 
+          tags: zee-mirror:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
