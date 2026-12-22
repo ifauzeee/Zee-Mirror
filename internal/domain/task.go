@@ -253,13 +253,6 @@ func (t *Task) Read(fn func()) {
 	fn()
 }
 
-type TaskFilter struct {
-	Status string
-	UserID int64
-	Limit  int
-	Offset int
-}
-
 type TaskCheckpoint struct {
 	LastUpdate      time.Time
 	TaskID          string

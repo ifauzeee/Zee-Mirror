@@ -3,7 +3,6 @@ package database
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 	"zee-mirror/internal/domain"
 )
@@ -100,32 +99,6 @@ func (db *DB) GetCount(ctx context.Context) (int, error) {
 	var count int
 	err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&count)
 	return count, err
-}
-
-func (db *DB) GetUserByAPIKey(ctx context.Context, apiKey string) (*domain.User, error) {
-	if apiKey == "" {
-		return nil, domain.ErrNotFound
-	}
-	u := &domain.User{}
-	var expiresAt sql.NullTime
-	err := db.QueryRowContext(ctx, `
-		SELECT id, username, role, language, max_daily_tasks, max_daily_bandwidth, expires_at, created_at 
-		FROM users WHERE api_key = $1
-	`, apiKey).Scan(&u.ID, &u.Username, &u.Role, &u.Language, &u.MaxDailyTasks, &u.MaxDailyBandwidth, &expiresAt, &u.CreatedAt)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, domain.ErrNotFound
-		}
-		return nil, err
-	}
-	u.ExpiresAt = expiresAt
-	u.IsActive = !u.ExpiresAt.Valid || u.ExpiresAt.Time.After(time.Now())
-	return u, nil
-}
-
-func (db *DB) SetAPIKey(ctx context.Context, id int64, apiKey string) error {
-	_, err := db.ExecContext(ctx, "UPDATE users SET api_key = $1 WHERE id = $2", apiKey, id)
-	return err
 }
 
 func (db *DB) Delete(ctx context.Context, id int64) error {

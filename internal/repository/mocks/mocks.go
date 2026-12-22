@@ -138,15 +138,6 @@ func (m *MockRepository) Delete(ctx context.Context, id int64) error {
 	args := m.Called(ctx, id)
 	return args.Error(0)
 }
-func (m *MockRepository) GetUserByAPIKey(ctx context.Context, apiKey string) (*domain.User, error) {
-	args := m.Called(ctx, apiKey)
-	u, _ := args.Get(0).(*domain.User)
-	return u, args.Error(1)
-}
-func (m *MockRepository) SetAPIKey(ctx context.Context, id int64, apiKey string) error {
-	args := m.Called(ctx, id, apiKey)
-	return args.Error(0)
-}
 
 func (m *MockRepository) Get(ctx context.Context, key string) (string, error) {
 	args := m.Called(ctx, key)
@@ -166,11 +157,6 @@ func (m *MockRepository) SetLanguage(ctx context.Context, id int64, lang string)
 func (m *MockRepository) UpdateMD5(ctx context.Context, id, md5 string) error {
 	args := m.Called(ctx, id, md5)
 	return args.Error(0)
-}
-
-func (m *MockRepository) ListTasks(ctx context.Context, filter domain.TaskFilter) ([]domain.TaskRecord, error) {
-	args := m.Called(ctx, filter)
-	return args.Get(0).([]domain.TaskRecord), args.Error(1)
 }
 
 func (m *MockRepository) SaveScheduled(ctx context.Context, task domain.ScheduledTask) error {
@@ -196,11 +182,6 @@ func (m *MockRepository) DeleteScheduled(ctx context.Context, id string) error {
 func (m *MockRepository) LogAudit(ctx context.Context, entry domain.AuditEntry) error {
 	args := m.Called(ctx, entry)
 	return args.Error(0)
-}
-
-func (m *MockRepository) ListAuditLogs(ctx context.Context, limit, offset int) ([]domain.AuditEntry, error) {
-	args := m.Called(ctx, limit, offset)
-	return args.Get(0).([]domain.AuditEntry), args.Error(1)
 }
 
 func (m *MockRepository) Ping(ctx context.Context) error {

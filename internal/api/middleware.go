@@ -27,18 +27,6 @@ func (w gzipResponseWriter) Write(b []byte) (int, error) {
 	return w.Writer.Write(b)
 }
 
-// Unwrap lets http.ResponseController reach the real connection through the gzip wrapper.
-func (w gzipResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// extendDeadline lifts the server-wide 15s read/write timeouts for one slow request
-// (big upload, slow cloud listing, tool update).
-func extendDeadline(w http.ResponseWriter, d time.Duration) {
-	rc := http.NewResponseController(w)
-	t := time.Now().Add(d)
-	_ = rc.SetReadDeadline(t)
-	_ = rc.SetWriteDeadline(t)
-}
-
 type contextKey string
 
 type apiRateLimiter struct {
@@ -217,8 +205,7 @@ func globalMiddleware(next http.Handler, allowedOrigin string, auditRepo reposit
 			}
 		}()
 
-		// Previews are served with ServeContent (byte ranges, video seeking): gzip would corrupt them.
-		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && r.URL.Path != "/api/explorer/preview" {
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			w.Header().Set("Content-Encoding", "gzip")
 			gz := gzip.NewWriter(w)
 			defer gz.Close()

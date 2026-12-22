@@ -2,7 +2,6 @@ package database
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 	"time"
@@ -201,43 +200,6 @@ func TestSettingsOperations(t *testing.T) {
 	}
 	if gotVal != val {
 		t.Errorf("Get setting got %s, want %s", gotVal, val)
-	}
-}
-
-func TestUserAPIKey(t *testing.T) {
-	db, tempDir := setupTestDB(t)
-	defer func() { _ = os.RemoveAll(tempDir) }()
-	defer func() { _ = db.Close() }()
-	ctx := context.Background()
-
-	userID := int64(777)
-	if err := db.Upsert(ctx, domain.User{ID: userID, Username: "keyed", Role: "authorized", CreatedAt: time.Now()}); err != nil {
-		t.Fatalf("Upsert: %v", err)
-	}
-	if err := db.SetAPIKey(ctx, userID, "abc123"); err != nil {
-		t.Fatalf("SetAPIKey: %v", err)
-	}
-
-	u, err := db.GetUserByAPIKey(ctx, "abc123")
-	if err != nil || u == nil || u.ID != userID {
-		t.Fatalf("GetUserByAPIKey = (%v, %v), want user %d", u, err, userID)
-	}
-
-	if _, gerr := db.GetUserByAPIKey(ctx, "wrong"); !errors.Is(gerr, domain.ErrNotFound) {
-		t.Errorf("wrong key: got %v, want ErrNotFound", gerr)
-	}
-	if _, gerr := db.GetUserByAPIKey(ctx, ""); !errors.Is(gerr, domain.ErrNotFound) {
-		t.Errorf("empty key: got %v, want ErrNotFound", gerr)
-	}
-
-	users, err := db.GetAll(ctx)
-	if err != nil {
-		t.Fatalf("GetAll: %v", err)
-	}
-	for _, gu := range users {
-		if gu.ID == userID && gu.APIKey != "abc123" {
-			t.Errorf("GetAll did not return api_key, got %q", gu.APIKey)
-		}
 	}
 }
 

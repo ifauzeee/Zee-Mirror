@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"zee-mirror/internal/domain"
 )
 
@@ -62,36 +61,5 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(snapshots); err != nil {
 		slog.Error("Failed to encode tasks response", "error", err)
-	}
-}
-
-func (s *Server) handleGetTaskHistory(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 100 {
-		limit = 50
-	}
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	if offset < 0 {
-		offset = 0
-	}
-	status := r.URL.Query().Get("status")
-	userID, _ := strconv.ParseInt(r.URL.Query().Get("user_id"), 10, 64)
-
-	filter := domain.TaskFilter{
-		UserID: userID,
-		Limit:  limit,
-		Offset: offset,
-		Status: status,
-	}
-
-	tasks, err := s.Service.DB.ListTasks(r.Context(), filter)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(tasks); err != nil {
-		slog.Error("Failed to encode task history response", "error", err)
 	}
 }
