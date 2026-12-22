@@ -1,0 +1,69 @@
+version: "2"
+run:
+  issues-exit-code: 1
+  tests: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - gocritic
+    - gosec
+    - govet
+    - misspell
+    - revive
+    - staticcheck
+    - unused
+    - whitespace
+  settings:
+    errcheck:
+      exclude-functions:
+        - (*database/sql.Tx).Rollback
+    govet:
+      enable-all: true
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - gosec
+        path: handlers/
+        text: 'G204:'
+      - linters:
+          - gosec
+        path: _test\.go
+        text: 'G204:'
+      - linters:
+          - gosec
+        path: _test\.go
+        text: 'G702:'
+      - linters:
+          - govet
+        path: _test\.go
+        text: 'fieldalignment'
+      - linters:
+          - gosec
+        path: _test\.go
+        text: 'G101:'
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
