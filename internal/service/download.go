@@ -51,7 +51,7 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 
 		msg := tgbotapi.NewMessage(message.Chat.ID, msgText)
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 

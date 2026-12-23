@@ -47,7 +47,7 @@ func (s *BotService) extractArchive(task *Task) error {
 
 	output, err := cmd.CombinedOutput()
 
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		return fmt.Errorf("%w", domain.ErrTaskCancelled)
 	}
 
@@ -100,7 +100,7 @@ func (s *BotService) createZipArchive(task *Task) error {
 
 	if task.Password != "" {
 		args = append(args, "-p"+task.Password)
-		args = append(args, "-mhe=on")
+		args = append(args, "-mem=AES256")
 	}
 
 	ctx, cancel := context.WithCancel(task.Ctx)
@@ -110,7 +110,7 @@ func (s *BotService) createZipArchive(task *Task) error {
 
 	output, err := cmd.CombinedOutput()
 
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		return fmt.Errorf("%w", domain.ErrTaskCancelled)
 	}
 

@@ -3,6 +3,8 @@ package service
 import (
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"zee-mirror/internal/domain"
@@ -21,8 +23,9 @@ func (s *BotService) ShowTorrentSelectionMenu(message *tgbotapi.Message, url, na
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = MarkdownV2
+	msg.ReplyMarkup = torrentMenuKeyboard(lang, sessionID)
 
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		slog.Error("Failed to send torrent selection menu", "error", err)
 		return
@@ -97,7 +100,7 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 
 		confirmMsg := tgbotapi.NewMessage(callback.Message.Chat.ID, "✅ *Download dimulai*\n\nMendownload semua file dalam torrent\\.\\.\\.")
 		confirmMsg.ParseMode = MarkdownV2
-		sentMsg, _ := s.Bot.Send(confirmMsg)
+		sentMsg, _ := s.Send(confirmMsg)
 		statusMsgID := sentMsg.MessageID
 
 		fileName := session.FileName
@@ -136,6 +139,7 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 		}
 
 		s.TaskManager.Mu.Unlock()
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		s.ShowTorrentBrowseMenu(callback, sessionID, offset)
 
 	case "toggle":
@@ -173,6 +177,7 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 			return
 		}
 		s.TaskManager.Mu.Unlock()
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "✅ Memulai download..."))
 		_ = s.StartTorrentWithSelectedFiles(sessionID, selected)
 
 	case "back":
@@ -183,7 +188,9 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 
 		edit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		edit.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(edit)
+		keyboard := torrentMenuKeyboard(lang, sessionID)
+		edit.ReplyMarkup = &keyboard
+		_, _ = s.Send(edit)
 
 	case "cancel":
 		delete(s.TaskManager.TorrentSessions, sessionID)
@@ -202,7 +209,7 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 	}
 }
 
-func (s *BotService) ShowTorrentBrowseMenu(callback *tgbotapi.CallbackQuery, sessionID string, _ int) {
+func (s *BotService) ShowTorrentBrowseMenu(callback *tgbotapi.CallbackQuery, sessionID string, offset int) {
 	s.TaskManager.Mu.RLock()
 	session, exists := s.TaskManager.TorrentSessions[sessionID]
 	if !exists {
@@ -211,6 +218,7 @@ func (s *BotService) ShowTorrentBrowseMenu(callback *tgbotapi.CallbackQuery, ses
 	}
 
 	files := session.Files
+	selected := slices.Clone(session.SelectedFiles)
 	s.TaskManager.Mu.RUnlock()
 
 	lang := s.GetUserLanguage(callback.From.ID)
@@ -218,8 +226,52 @@ func (s *BotService) ShowTorrentBrowseMenu(callback *tgbotapi.CallbackQuery, ses
 
 	edit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	edit.ParseMode = MarkdownV2
+	keyboard := torrentBrowseKeyboard(lang, sessionID, files, selected, offset)
+	edit.ReplyMarkup = &keyboard
 
 	_, _ = s.Bot.Request(edit)
+}
+
+func torrentMenuKeyboard(lang, sessionID string) tgbotapi.InlineKeyboardMarkup {
+	btn := tgbotapi.NewInlineKeyboardButtonData
+	return tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.T(lang, "torrent_select_all"), "torrent_sel:all:"+sessionID)),
+		tgbotapi.NewInlineKeyboardRow(btn("📂 Browse Files", "torrent_sel:browse:"+sessionID)),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.T(lang, "torrent_cancel"), "torrent_sel:cancel:"+sessionID)),
+	)
+}
+
+func torrentBrowseKeyboard(lang, sessionID string, files []domain.TorrentFile, selected []int, offset int) tgbotapi.InlineKeyboardMarkup {
+	const pageSize = 8
+	btn := tgbotapi.NewInlineKeyboardButtonData
+	offset = max(0, min(offset, len(files)-1))
+	end := min(offset+pageSize, len(files))
+
+	var rows [][]tgbotapi.InlineKeyboardButton
+	for _, f := range files[offset:end] {
+		mark := "⬜"
+		if slices.Contains(selected, f.Index) {
+			mark = "✅"
+		}
+		label := fmt.Sprintf("%s %s (%s)", mark, strings.ToValidUTF8(utils.TruncateString(f.Name, 40), ""), utils.FormatBytes(f.Size))
+		rows = append(rows, tgbotapi.NewInlineKeyboardRow(btn(label, fmt.Sprintf("torrent_sel:toggle:%s:%d:%d", sessionID, f.Index, offset))))
+	}
+
+	var nav []tgbotapi.InlineKeyboardButton
+	if offset > 0 {
+		nav = append(nav, btn("⬅️", fmt.Sprintf("torrent_sel:page:%s:%d", sessionID, max(0, offset-pageSize))))
+	}
+	if end < len(files) {
+		nav = append(nav, btn("➡️", fmt.Sprintf("torrent_sel:page:%s:%d", sessionID, end)))
+	}
+	if len(nav) > 0 {
+		rows = append(rows, nav)
+	}
+	rows = append(rows,
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.T(lang, "torrent_start_selected"), "torrent_sel:start_sel:"+sessionID)),
+		tgbotapi.NewInlineKeyboardRow(btn("🔙", "torrent_sel:back:"+sessionID), btn(i18n.T(lang, "torrent_cancel"), "torrent_sel:cancel:"+sessionID)),
+	)
+	return tgbotapi.NewInlineKeyboardMarkup(rows...)
 }
 
 func (s *BotService) StartTorrentWithSelectedFiles(sessionID string, selectedFiles []int) error {
@@ -258,7 +310,7 @@ func (s *BotService) StartTorrentWithSelectedFiles(sessionID string, selectedFil
 	confirmText := fmt.Sprintf("✅ *Download dimulai*\n\nMendownload %d file yang dipilih\\.\\.\\.", len(selectedFiles))
 	msg := tgbotapi.NewMessage(session.ChatID, confirmText)
 	msg.ParseMode = MarkdownV2
-	sentMsg, _ := s.Bot.Send(msg)
+	sentMsg, _ := s.Send(msg)
 
 	task, err := s.TaskManager.CreateTask(TypeTorrent, url, fileName, session.ChatID, sentMsg.MessageID, session.ReplyID, session.UserID, session.Zip, session.Unzip, session.Password, "", 0, "", false)
 	if err != nil {

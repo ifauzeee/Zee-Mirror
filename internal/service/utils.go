@@ -55,7 +55,7 @@ func IsMediaMessage(msg *tgbotapi.Message) bool {
 func (s *BotService) reply(message *tgbotapi.Message, text string) {
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = MarkdownV2
-	if _, err := s.Bot.Send(msg); err != nil {
+	if _, err := s.Send(msg); err != nil {
 		slog.Error("Failed to send message", "error", err, "userID", message.From.ID)
 	}
 }
@@ -63,16 +63,17 @@ func (s *BotService) reply(message *tgbotapi.Message, text string) {
 func (s *BotService) EditMessage(chatID int64, msgID int, text string) {
 	editMsg := tgbotapi.NewEditMessageText(chatID, msgID, text)
 	editMsg.ParseMode = MarkdownV2
-	_, err := s.Bot.Send(editMsg)
+	_, err := s.Send(editMsg)
 	if err != nil {
 		slog.Warn("Failed to edit message", "error", err)
 	}
 }
 
-func (s *BotService) EditMessageWithMarkup(chatID int64, msgID int, text string, _ *tgbotapi.InlineKeyboardMarkup) {
+func (s *BotService) EditMessageWithMarkup(chatID int64, msgID int, text string, markup *tgbotapi.InlineKeyboardMarkup) {
 	editMsg := tgbotapi.NewEditMessageText(chatID, msgID, text)
+	editMsg.ReplyMarkup = markup
 	editMsg.ParseMode = MarkdownV2
-	_, err := s.Bot.Send(editMsg)
+	_, err := s.Send(editMsg)
 	if err != nil {
 		slog.Warn("Failed to edit message with markup", "error", err)
 	}

@@ -93,7 +93,11 @@ func handleCancelDeleteCallback(s *service.BotService, callback *tgbotapi.Callba
 }
 
 func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, fileName string) {
-	if fileName == "" || fileName == "/" || fileName == "." {
+	if !s.IsAdmin(callback.From.ID) {
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Hanya Admin"))
+		return
+	}
+	if fileName == "" || fileName == "/" || fileName == "." || hasParentRef(fileName) {
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Invalid path"))
 		return
 	}
@@ -138,5 +142,5 @@ func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, file
 		fmt.Sprintf("✅ *File Dihapus*\n\n📁 `%s`", utils.EscapeMarkdownV2(fileName)))
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }

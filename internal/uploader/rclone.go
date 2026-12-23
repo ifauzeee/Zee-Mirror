@@ -94,7 +94,7 @@ func (r *RcloneUploader) Upload(ctx context.Context, task *domain.Task, onProgre
 			slog.Info("Failing over upload to fallback remote", "taskID", task.ID, "dest", dest)
 		}
 		lastErr = r.uploadToDest(ctx, task, uploadPath, totalSize, dest, startTime, onProgress)
-		if lastErr == nil || task.Status == domain.StatusCancelled || ctx.Err() != nil {
+		if lastErr == nil || task.IsCancelled() || ctx.Err() != nil {
 			break
 		}
 	}
@@ -229,13 +229,13 @@ func (r *RcloneUploader) uploadToDest(ctx context.Context, task *domain.Task, up
 
 	if err != nil {
 		metrics.UploadDuration.WithLabelValues("rclone", "failed").Observe(time.Since(startTime).Seconds())
-		if task.Status == domain.StatusCancelled {
+		if task.IsCancelled() {
 			return &domain.ExternalError{Tool: "rclone", Err: fmt.Errorf("task cancelled")}
 		}
 		return &domain.ExternalError{Tool: "rclone", Err: fmt.Errorf("rclone failed: %v", err)}
 	}
 
-	if task.Status == domain.StatusCancelled {
+	if task.IsCancelled() {
 		metrics.UploadDuration.WithLabelValues("rclone", "failed").Observe(time.Since(startTime).Seconds())
 		return &domain.ExternalError{Tool: "rclone", Err: fmt.Errorf("task cancelled")}
 	}

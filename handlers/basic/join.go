@@ -12,10 +12,14 @@ import (
 )
 
 func HandleJoin(s *service.BotService, m *tgbotapi.Message, args string) {
+	if !s.IsOwner(m.From.ID) { // it is the owner's personal account that joins
+		s.Reply(m, service.GetErrorMessage("ACCESS DENIED", "Hanya Owner yang bisa menggunakan perintah ini\\."))
+		return
+	}
 	if args == "" {
 		reply := tgbotapi.NewMessage(m.Chat.ID, "⚠️ *Format Salah*\n\nGunakan: `/join <link invite>`\nContoh: `/join https://t.me/+FnboT0dqFiozNzA1`")
 		reply.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(reply)
+		_, _ = s.Send(reply)
 		return
 	}
 
@@ -44,16 +48,16 @@ func HandleJoin(s *service.BotService, m *tgbotapi.Message, args string) {
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyParameters.MessageID = m.MessageID
 		s.AutoDeleteMessage(m.Chat.ID, m.MessageID, 30*time.Second)
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
 	msg := tgbotapi.NewMessage(m.Chat.ID, fmt.Sprintf("🔄 *Mencoba bergabung ke channel\\.\\.\\.*\nHash: `%s`", hash))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		msg = tgbotapi.NewMessage(m.Chat.ID, fmt.Sprintf("🔄 Mencoba bergabung ke channel...\nHash: %s", hash))
-		sentMsg, _ = s.Bot.Send(msg)
+		sentMsg, _ = s.Send(msg)
 	}
 
 	ub := userbot.GetInstance(s.Config)
@@ -77,10 +81,10 @@ func HandleJoin(s *service.BotService, m *tgbotapi.Message, args string) {
 	if sentMsg.MessageID != 0 {
 		edit := tgbotapi.NewEditMessageText(m.Chat.ID, sentMsg.MessageID, text)
 		edit.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(edit)
+		_, _ = s.Send(edit)
 	} else {
 		finalMsg := tgbotapi.NewMessage(m.Chat.ID, text)
 		finalMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(finalMsg)
+		_, _ = s.Send(finalMsg)
 	}
 }

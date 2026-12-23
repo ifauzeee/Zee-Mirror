@@ -29,6 +29,11 @@ func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args stri
 
 	fullPath, relPath := resolveDrivePath(s, args)
 	slog.Debug("Listing drive path", "fullPath", fullPath)
+	base := strings.TrimSuffix(s.TaskManager.RcloneDest, "/")
+	if hasParentRef(args) || (!insideFolder(fullPath, base) && !s.IsAdmin(message.From.ID)) {
+		denyAccess(s, message)
+		return
+	}
 
 	sent, err := sendLoadingStatus(s, message.Chat.ID, editMessageID)
 	if err != nil {
@@ -49,6 +54,10 @@ func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args stri
 	}
 
 	renderDriveList(s, message.Chat.ID, sent.MessageID, relPath, files)
+}
+
+func insideFolder(path, base string) bool {
+	return path == base || strings.HasPrefix(path, base+"/")
 }
 
 func resolveDrivePath(s *service.BotService, args string) (string, string) {
@@ -94,7 +103,7 @@ func sendLoadingStatus(s *service.BotService, chatID int64, editMessageID int) (
 	if editMessageID != 0 {
 		editMsg := tgbotapi.NewEditMessageText(chatID, editMessageID, loadingText)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		m, err := s.Bot.Send(editMsg)
+		m, err := s.Send(editMsg)
 		if err == nil {
 			return &m, nil
 		}
@@ -102,7 +111,7 @@ func sendLoadingStatus(s *service.BotService, chatID int64, editMessageID int) (
 
 	statusMsg := tgbotapi.NewMessage(chatID, loadingText)
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	m, err := s.Bot.Send(statusMsg)
+	m, err := s.Send(statusMsg)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +123,7 @@ func handleDriveError(s *service.BotService, chatID int64, messageID int, title 
 	errorText := fmt.Sprintf("❌ *%s*\n\nError: %s", title, utils.EscapeMarkdownV2(err.Error()))
 	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, errorText)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func tryJumpToFileInfo(s *service.BotService, message *tgbotapi.Message, messageID int, relPath string, files []service.DriveFile) bool {
@@ -142,7 +151,7 @@ func renderDriveList(s *service.BotService, chatID int64, messageID int, relPath
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &keyboard
 
-	if _, err := s.Bot.Send(editMsg); err != nil {
+	if _, err := s.Send(editMsg); err != nil {
 		slog.Error("Error sending final list message", "error", err)
 		handleDriveError(s, chatID, messageID, "Gagal menampilkan daftar file", err)
 	}

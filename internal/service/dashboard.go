@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"zee-mirror/internal/domain"
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
@@ -50,7 +52,10 @@ func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew boo
 	bm.Mu.RLock()
 	var batches []*BatchTask
 	for _, b := range bm.Batches {
-		if b.Status != StatusCompleted && b.Status != StatusFailed && b.Status != StatusCancelled {
+		b.Mu.RLock()
+		active := !isTerminalStatus(b.Status)
+		b.Mu.RUnlock()
+		if active {
 			batches = append(batches, b)
 		}
 	}
@@ -75,7 +80,6 @@ func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew boo
 		if exists {
 			_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, lastMsgID))
 			delete(tm.LastStatusMsg, chatID)
-			delete(lastStatusText, chatID)
 			delete(tm.LastDashUpdateAt, chatID)
 			delete(tm.LastDashProgressSum, chatID)
 			_ = s.SettingsRepo.Set(context.Background(), fmt.Sprintf("dashboard_msg_%d", chatID), "")
@@ -83,11 +87,15 @@ func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew boo
 		tm.Mu.Unlock()
 		s.TaskManager.StatusMu.Unlock()
 
+		sendMsgMu.Lock()
+		delete(lastStatusText, chatID)
+		sendMsgMu.Unlock()
+
 		if forceNew {
 			lang := s.GetUserLanguage(chatID)
 			msg := tgbotapi.NewMessage(chatID, i18n.T(lang, "no_active_tasks"))
 			msg.ParseMode = MarkdownV2
-			sentMsg, err := s.Bot.Send(msg)
+			sentMsg, err := s.Send(msg)
 			if err != nil {
 				slog.Error("Failed to send no_active_tasks message", "error", err, "chatID", chatID)
 			} else {
@@ -285,7 +293,7 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 		editMsg := tgbotapi.NewEditMessageText(chatID, lastMsgID, text)
 		editMsg.ParseMode = "HTML"
 		editMsg.ReplyMarkup = &keyboard
-		_, sendErr := s.Bot.Send(editMsg)
+		_, sendErr := s.Send(editMsg)
 		if sendErr == nil {
 			lastStatusText[chatID] = text
 			return
@@ -300,7 +308,7 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ParseMode = "HTML"
 	msg.ReplyMarkup = keyboard
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		logText := text
 		if len(logText) > 500 {
@@ -326,19 +334,19 @@ func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 
 	taskID := args
 
-	if s.TaskManager.CancelTask(taskID) {
-		lang := s.GetUserLanguage(message.From.ID)
+	lang := s.GetUserLanguage(message.From.ID)
+	denied := func() {
+		s.reply(message, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "not_task_owner")))
+	}
+
+	switch err := s.cancelTaskFor(message.From.ID, taskID); {
+	case err == nil:
 		s.reply(message, GetSuccessMessage("TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "task_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
-	}
-
-	task := s.TaskManager.GetTaskByGID(taskID)
-	if task != nil {
-		if s.TaskManager.CancelTask(task.ID) {
-			s.reply(message, fmt.Sprintf("✅ *Task `%s` dibatalkan*", task.ID))
-			return
-		}
+	case errors.Is(err, domain.ErrUnauthorized):
+		denied()
+		return
 	}
 
 	bm := s.BatchManager
@@ -355,22 +363,45 @@ func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 	bm.Mu.RUnlock()
 
 	if foundBatch {
-		lang := s.GetUserLanguage(message.From.ID)
+		if !s.canManage(message.From.ID, targetBatch.UserID) {
+			denied()
+			return
+		}
 		targetBatch.Cancel()
 		s.reply(message, GetSuccessMessage("BATCH CANCELLED", fmt.Sprintf(i18n.T(lang, "batch_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
 	}
 
+	if owner, ok := s.BatchManager.subTaskOwner(taskID); ok && !s.canManage(message.From.ID, owner) {
+		denied()
+		return
+	}
 	if s.BatchManager.CancelSubTask(taskID) {
-		lang := s.GetUserLanguage(message.From.ID)
 		s.reply(message, GetSuccessMessage("SUB-TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "sub_task_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
 	}
 
-	lang := s.GetUserLanguage(message.From.ID)
 	s.reply(message, GetErrorMessage("NOT FOUND", fmt.Sprintf(i18n.T(lang, "task_not_found"), utils.EscapeMarkdownV2(taskID))))
+}
+
+// cancelTaskFor cancels the task with this ID or GID if it belongs to the user or the user is an admin.
+func (s *BotService) cancelTaskFor(userID int64, id string) error {
+	task := s.TaskManager.GetTask(id)
+	if task == nil {
+		task = s.TaskManager.GetTaskByGID(id)
+	}
+	if task == nil {
+		return domain.ErrNotFound
+	}
+	if !s.canManage(userID, task.UserID) {
+		return domain.ErrUnauthorized
+	}
+	if !s.TaskManager.CancelTask(task.ID) {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (s *BotService) HandleCancelAll(message *tgbotapi.Message) {
@@ -378,7 +409,7 @@ func (s *BotService) HandleCancelAll(message *tgbotapi.Message) {
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "admin_only")))
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -403,25 +434,12 @@ func (s *BotService) HandleCancelAll(message *tgbotapi.Message) {
 	lang := s.GetUserLanguage(message.From.ID)
 	msg := tgbotapi.NewMessage(message.Chat.ID, GetSuccessMessage("CANCEL ALL", fmt.Sprintf(i18n.T(lang, "all_tasks_cancelled"), count)))
 	msg.ParseMode = MarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 	s.UpdateSharedDashboard(message.Chat.ID, false)
 }
 
 func (s *BotService) HandleCancelCallback(callback *tgbotapi.CallbackQuery, taskID string) {
-	success := false
-
-	if s.TaskManager.CancelTask(taskID) {
-		success = true
-	} else {
-		task := s.TaskManager.GetTaskByGID(taskID)
-		if task != nil {
-			if s.TaskManager.CancelTask(task.ID) {
-				success = true
-			}
-		}
-	}
-
-	if success {
+	if err := s.cancelTaskFor(callback.From.ID, taskID); err == nil {
 		callbackConfig := tgbotapi.NewCallback(callback.ID, fmt.Sprintf("✅ Task %s dibatalkan", taskID))
 		_, _ = s.Bot.Request(callbackConfig)
 		s.UpdateSharedDashboard(callback.Message.Chat.ID, false)

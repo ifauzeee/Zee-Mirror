@@ -29,7 +29,7 @@ func StartHandler(s *service.BotService, message *tgbotapi.Message) {
 		msg.ReplyMarkup = keyboard
 	}
 
-	if sentMsg, err := s.Bot.Send(msg); err != nil {
+	if sentMsg, err := s.Send(msg); err != nil {
 		slog.Error("Error sending welcome message", "error", err)
 	} else {
 		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
@@ -47,11 +47,11 @@ func HelpHandler(s *service.BotService, message *tgbotapi.Message) {
 		msg.ReplyMarkup = keyboard
 	}
 
-	if sentMsg, err := s.Bot.Send(msg); err != nil {
+	if sentMsg, err := s.Send(msg); err != nil {
 		slog.Error("Error sending help message", "error", err)
 		msg.ParseMode = ""
 		msg.Text = "📖 Panduan Bantuan\n\nSilakan pilih kategori di bawah:"
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 	} else {
 		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
 	}

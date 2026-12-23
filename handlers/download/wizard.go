@@ -21,7 +21,7 @@ func HandleMirrorWizard(s *service.BotService, message *tgbotapi.Message) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleMirrorWizardCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
@@ -32,7 +32,7 @@ func HandleMirrorWizardCallback(s *service.BotService, callback *tgbotapi.Callba
 		msg := tgbotapi.NewMessage(callback.Message.Chat.ID, PromptMirrorURL)
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = tgbotapi.ForceReply{ForceReply: true, Selective: true}
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 
 		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID))
 
@@ -44,7 +44,7 @@ func HandleMirrorWizardCallback(s *service.BotService, callback *tgbotapi.Callba
 
 		edit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		edit.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(edit)
+		_, _ = s.Send(edit)
 
 	case "toggle_zip":
 		toggleWizardOption(s, callback, "zip")
@@ -54,7 +54,7 @@ func HandleMirrorWizardCallback(s *service.BotService, callback *tgbotapi.Callba
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = tgbotapi.ForceReply{ForceReply: true, Selective: true}
 
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 
 	case "start":
 		executeWizardTask(s, callback)
@@ -89,7 +89,7 @@ func showWizardOptionsMenu(s *service.BotService, chatID int64, url string, isZi
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
 	msg.LinkPreviewOptions = tgbotapi.LinkPreviewOptions{IsDisabled: true}
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func toggleWizardOption(s *service.BotService, callback *tgbotapi.CallbackQuery, option string) {
@@ -125,7 +125,7 @@ func toggleWizardOption(s *service.BotService, callback *tgbotapi.CallbackQuery,
 	edit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, newText)
 	edit.ParseMode = tgbotapi.ModeMarkdownV2
 	edit.LinkPreviewOptions = tgbotapi.LinkPreviewOptions{IsDisabled: true}
-	_, _ = s.Bot.Send(edit)
+	_, _ = s.Send(edit)
 }
 
 func executeWizardTask(s *service.BotService, callback *tgbotapi.CallbackQuery) {

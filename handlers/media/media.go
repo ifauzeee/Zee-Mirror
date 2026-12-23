@@ -40,7 +40,7 @@ func HandleExtractAudio(s *service.BotService, message *tgbotapi.Message, args s
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🎵 *Extracting audio\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -126,7 +126,7 @@ func HandleCompressVideo(s *service.BotService, message *tgbotapi.Message, args 
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🗜️ *Compressing video\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -208,7 +208,7 @@ func HandleGenerateThumbnail(s *service.BotService, message *tgbotapi.Message, a
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🖼️ *Generating thumbnail\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -249,7 +249,7 @@ func HandleGenerateThumbnail(s *service.BotService, message *tgbotapi.Message, a
 	photo := tgbotapi.NewPhoto(message.Chat.ID, tgbotapi.FilePath(outputPath))
 	photo.Caption = fmt.Sprintf("🖼️ Thumbnail from `%s` at %s", utils.EscapeMarkdownV2Code(filepath.Base(inputPath)), utils.EscapeMarkdownV2(timestamp))
 	photo.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(photo)
+	_, _ = s.Send(photo)
 
 	_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(sent.Chat.ID, sent.MessageID))
 }
@@ -289,7 +289,7 @@ func HandleEmbedSubtitle(s *service.BotService, message *tgbotapi.Message, args 
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "📝 *Embedding subtitle\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -369,7 +369,7 @@ func HandleConvertFormat(s *service.BotService, message *tgbotapi.Message, args 
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔄 *Converting to %s\\.\\.\\.*", targetFormat))
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -536,7 +536,7 @@ func HandleScreenshots(s *service.BotService, message *tgbotapi.Message, args st
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("📸 *Generating %d screenshots\\.\\.\\.*", count))
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message during screenshots", "error", err)
 		s.Reply(message, "❌ *Gagal mengirim pesan status*")
@@ -556,7 +556,7 @@ func HandleScreenshots(s *service.BotService, message *tgbotapi.Message, args st
 	}
 
 	mediaMsg := tgbotapi.NewMediaGroup(message.Chat.ID, mediaGroup)
-	_, _ = s.Bot.Send(mediaMsg)
+	_, _ = s.Send(mediaMsg)
 
 	_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(sent.Chat.ID, sent.MessageID))
 }
@@ -596,7 +596,7 @@ func HandleHardsub(s *service.BotService, message *tgbotapi.Message, args string
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🔥 *Burning subtitle (Hard-sub)...*\n_Proses ini memakan waktu lebih lama karena harus re-encoding._")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		return
@@ -695,7 +695,7 @@ func HandleRescale(s *service.BotService, message *tgbotapi.Message, args string
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("📐 *Rescaling video to %s\\.\\.\\.*", resolution))
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(statusMsg)
+	sent, err := s.Send(statusMsg)
 	if err != nil {
 		slog.Error("Failed to send status message", "error", err)
 		return

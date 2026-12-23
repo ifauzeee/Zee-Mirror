@@ -80,7 +80,7 @@ func (s *BotService) UploadToTelegram(task *Task) error {
 	task.SetProgress(50)
 	s.updateTaskStatus(task)
 
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		metrics.UploadDuration.WithLabelValues("telegram", "failed").Observe(time.Since(startTime).Seconds())
 		return fmt.Errorf("%w: telegram upload failed: %v", domain.ErrExternal, err)

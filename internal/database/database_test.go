@@ -278,3 +278,22 @@ func TestGetPendingScheduled_ComparesAcrossZones(t *testing.T) {
 		t.Fatalf("due schedules = %v, want %v", got, want)
 	}
 }
+
+func TestWeeklyAndMonthlyStats_CountToday(t *testing.T) {
+	db, tempDir := setupTestDB(t)
+	defer func() { _ = os.RemoveAll(tempDir) }()
+	defer func() { _ = db.Close() }()
+	ctx := context.Background()
+	if err := db.Save(ctx, domain.TaskRecord{ID: "s1", Status: "completed", TotalSize: 5, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for name, get := range map[string]func(context.Context) ([]DailyStats, error){"weekly": db.GetWeeklyStats, "monthly": db.GetMonthlyStats} {
+		stats, err := get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if today := stats[len(stats)-1]; today.CompletedTasks != 1 || today.TotalBandwidth != 5 {
+			t.Errorf("%s: today = %+v, want one completed task", name, today)
+		}
+	}
+}

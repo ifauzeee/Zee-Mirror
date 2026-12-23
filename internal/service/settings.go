@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +37,7 @@ func (s *BotService) HandleSettings(message *tgbotapi.Message) {
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = MarkdownV2
 	msg.ReplyMarkup = keyboard
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err == nil {
 		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
 	}
@@ -51,7 +52,7 @@ func (s *BotService) HandleLanguage(message *tgbotapi.Message) {
 	msg.ParseMode = MarkdownV2
 	msg.ReplyMarkup = keyboard
 	msg.ReplyParameters.MessageID = message.MessageID
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, parts []string) {
@@ -62,6 +63,11 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 
 	ctx := context.Background()
 	action := parts[1]
+	// Everything except the language applies to all users.
+	if !strings.HasPrefix(action, "lang_") && !s.IsAdmin(callback.From.ID) {
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Hanya Admin"))
+		return
+	}
 	s.Settings.Mu.Lock()
 	if val, err := s.DB.Get(ctx, "auto_delete_messages"); err == nil {
 		s.Settings.AutoDeleteMessages = (val == "true")
@@ -147,7 +153,7 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = MarkdownV2
 	editMsg.ReplyMarkup = &keyboard
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func (s *BotService) formatSettingsMessage(userID int64) string {

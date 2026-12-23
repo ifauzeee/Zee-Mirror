@@ -284,11 +284,11 @@ func (s *BotService) HandleCreateTaskError(chatID int64, messageID int, err erro
 	msg.ParseMode = MarkdownV2
 	msg.ReplyParameters.MessageID = messageID
 
-	_, sendErr := s.Bot.Send(msg)
+	_, sendErr := s.Send(msg)
 	if sendErr != nil {
 		slog.Warn("Failed to send error with reply, trying without reply", "error", sendErr)
 		msg.ReplyParameters.MessageID = 0
-		_, sendErr = s.Bot.Send(msg)
+		_, sendErr = s.Send(msg)
 		if sendErr != nil {
 			slog.Error("Failed to send error message completely", "error", sendErr)
 			return

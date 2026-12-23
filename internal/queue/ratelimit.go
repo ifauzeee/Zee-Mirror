@@ -11,7 +11,7 @@ import (
 )
 
 type RateLimitRecord struct {
-	LastFetch time.Time
+	LastFetch float64 // Unix seconds
 	UserID    int64
 	Tokens    float64
 }
@@ -58,11 +58,12 @@ func (rl *UserRateLimiter) loadFromDB() {
 	for rows.Next() {
 		var rec RateLimitRecord
 		if err := rows.Scan(&rec.UserID, &rec.Tokens, &rec.LastFetch); err != nil {
+			slog.Warn("Failed to read rate limit", "error", err)
 			continue
 		}
 
 		limiter := rate.NewLimiter(rl.rate, rl.burst)
-		elapsed := time.Since(rec.LastFetch).Seconds()
+		elapsed := float64(time.Now().Unix()) - rec.LastFetch
 		newTokens := rec.Tokens + elapsed*float64(rl.rate)
 		if newTokens > float64(rl.burst) {
 			newTokens = float64(rl.burst)
@@ -106,7 +107,7 @@ func (rl *UserRateLimiter) Persist() {
 		records = append(records, RateLimitRecord{
 			UserID:    userID,
 			Tokens:    limiter.TokensAt(now), // was always "full", so a restart reset every user
-			LastFetch: now,
+			LastFetch: float64(now.Unix()),
 		})
 	}
 	rl.mu.RUnlock()
@@ -123,7 +124,7 @@ func (rl *UserRateLimiter) Persist() {
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO rate_limits (user_id, tokens, last_fetch, updated_at)
-		VALUES (?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4)
 		ON CONFLICT(user_id) DO UPDATE SET
 			tokens = excluded.tokens,
 			last_fetch = excluded.last_fetch,
