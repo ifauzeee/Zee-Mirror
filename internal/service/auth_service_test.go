@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"context"
 	"testing"
 
 	"zee-mirror/internal/config"
@@ -109,6 +110,16 @@ func TestCheckQuota(t *testing.T) {
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, errors.ErrAccountInactive)
 		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("Database Error", func(t *testing.T) {
+		mockRepo := new(mocks.MockRepository)
+		svc := service.NewAuthService(cfg, mockRepo, mockRepo)
+
+		mockRepo.On("GetByID", mock.Anything, int64(5)).Return(&domain.User{ID: 5, IsActive: true, MaxDailyTasks: 1, MaxDailyBandwidth: -1}, nil).Once()
+		mockRepo.On("GetUserTodayStats", mock.Anything, int64(5)).Return(nil, context.DeadlineExceeded).Once()
+
+		assert.ErrorIs(t, svc.CheckQuota(5), context.DeadlineExceeded, "unknown usage must not mean unlimited")
 	})
 
 	t.Run("Unlimited Quota", func(t *testing.T) {

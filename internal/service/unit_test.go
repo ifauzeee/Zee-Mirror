@@ -1,9 +1,6 @@
 package service
 
 import (
-	"crypto/sha256"
-	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -156,25 +153,6 @@ func TestParseBatchArguments(t *testing.T) {
 	assert.Empty(t, opts.URLs)
 }
 
-func TestFormatDriveFileList(t *testing.T) {
-	bs := &BotService{}
-
-	text := bs.FormatDriveFileList("/root", nil)
-	assert.Contains(t, text, "/root")
-	assert.Contains(t, text, "kosong")
-
-	files := []DriveFile{
-		{Name: "Movies", IsDir: true},
-		{Name: "file1.zip", Size: 1024},
-		{Name: "file2.zip", Size: 2048},
-	}
-	text = bs.FormatDriveFileList("/data", files)
-	assert.Contains(t, text, "Movies")
-	assert.Contains(t, text, "file1.zip")
-	assert.Contains(t, text, "Folders: `1`")
-	assert.Contains(t, text, "Files: `2`")
-}
-
 func TestGetTaskByGID(t *testing.T) {
 	tm := &TaskManager{Tasks: make(map[string]*Task)}
 	task := newTestTask("id1", "gid1", StatusDownloading, time.Now())
@@ -277,21 +255,6 @@ func TestUpdateFromUploadProgress(t *testing.T) {
 	// Zeros ignored.
 	task.UpdateFromUploadProgress(uploader.ProgressUpdate{})
 	assert.Equal(t, int64(100), task.UploadedSize)
-}
-
-func TestCalculateSHA256(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "f.txt")
-	content := []byte("hello world")
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	sum, err := calculateSHA256(path)
-	assert.NoError(t, err)
-	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(content)), sum)
-
-	_, err = calculateSHA256(filepath.Join(t.TempDir(), "missing"))
-	assert.Error(t, err)
 }
 
 func TestSetStatus(t *testing.T) {

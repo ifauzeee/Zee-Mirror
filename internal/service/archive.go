@@ -29,30 +29,14 @@ func (s *BotService) extractArchive(task *Task) error {
 		return fmt.Errorf("%w: failed to create extract directory: %v", domain.ErrStorage, err)
 	}
 
-	args := []string{
-		"x",
-		task.LocalPath,
-		"-o" + extractDir,
-		"-y",
-	}
-
-	if task.Password != "" {
-		args = append(args, "-p"+task.Password)
-	}
-
-	ctx, cancel := context.WithCancel(task.Ctx)
-	defer cancel()
-
-	cmd := execCommand(ctx, "7z", args...)
-
-	output, err := cmd.CombinedOutput()
-
+	err := s.withDiskSpace(task.Ctx, func(ctx context.Context, _ context.CancelCauseFunc) error {
+		return run7z(ctx, task.Password, "x", task.LocalPath, "-o"+extractDir, "-y")
+	})
 	if task.IsCancelled() {
-		return fmt.Errorf("%w", domain.ErrTaskCancelled)
+		return domain.ErrTaskCancelled
 	}
-
 	if err != nil {
-		return fmt.Errorf("%w: 7zz extract failed: %v, output: %s", domain.ErrExternal, err, string(output))
+		return err
 	}
 
 	task.LocalPath = extractDir
@@ -90,37 +74,41 @@ func (s *BotService) createZipArchive(task *Task) error {
 	}
 	zipPath := filepath.Join(zipDir, zipName)
 
-	args := []string{
-		"a",
-		"-tzip",
-		zipPath,
-		task.LocalPath,
-		"-y",
-	}
-
-	if task.Password != "" {
-		args = append(args, "-p"+task.Password)
-		args = append(args, "-mem=AES256")
-	}
-
-	ctx, cancel := context.WithCancel(task.Ctx)
-	defer cancel()
-
-	cmd := execCommand(ctx, "7z", args...)
-
-	output, err := cmd.CombinedOutput()
-
+	err := s.withDiskSpace(task.Ctx, func(ctx context.Context, _ context.CancelCauseFunc) error {
+		return zipWithPassword(ctx, task.Password, zipPath, task.LocalPath)
+	})
 	if task.IsCancelled() {
-		return fmt.Errorf("%w", domain.ErrTaskCancelled)
+		return domain.ErrTaskCancelled
 	}
-
 	if err != nil {
-		return fmt.Errorf("%w: 7zz zip failed: %v, output: %s", domain.ErrExternal, err, string(output))
+		return err
 	}
 
 	task.LocalPath = zipPath
 	task.FileName = filepath.Base(zipPath)
 
+	return nil
+}
+
+func zipWithPassword(ctx context.Context, password, zipPath string, args ...string) error {
+	args = append([]string{"a", "-tzip", "-y", zipPath}, args...)
+	if password != "" {
+		args = append(args, "-mem=AES256")
+	}
+	return run7z(ctx, password, args...)
+}
+
+func run7z(ctx context.Context, password string, args ...string) error {
+	if password != "" {
+		args = append(args, "-p") // ask for it: other programs can read the arguments
+	}
+	cmd := execCommand(ctx, "7z", args...)
+	if password != "" {
+		cmd.Stdin = strings.NewReader(password + "\n" + password + "\n")
+	}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: 7z failed: %v, output: %s", domain.ErrExternal, err, output)
+	}
 	return nil
 }
 

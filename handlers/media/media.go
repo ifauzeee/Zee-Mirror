@@ -294,7 +294,10 @@ func HandleMediaMirrorCallback(s *service.BotService, cb *tgbotapi.CallbackQuery
 		replyID = cb.Message.ReplyToMessage.MessageID
 	}
 
-	task, err := s.TaskManager.CreateTask(service.TypeMirror, url, fileName, cb.Message.Chat.ID, 0, replyID, cb.From.ID, false, false, "", "", 0, "", false)
+	task, err := s.TaskManager.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: url, FileName: fileName,
+		ChatID: cb.Message.Chat.ID, ReplyID: replyID, UserID: cb.From.ID,
+	})
 	if err != nil {
 		s.HandleCreateTaskError(cb.Message.Chat.ID, cb.Message.MessageID, err)
 		return

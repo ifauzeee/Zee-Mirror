@@ -2,13 +2,13 @@ package service
 
 import (
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"zee-mirror/internal/domain"
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
@@ -27,7 +27,11 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 
 	if taskType != TypeTorrent {
 		taskURL := "tgfileid://" + fileID
-		task, err := s.TaskManager.CreateTask(taskType, taskURL, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, fileSize, "", false, dests...)
+		task, err := s.TaskManager.CreateTask(NewTask{
+			Type: taskType, URL: taskURL, FileName: fileName, TotalSize: fileSize, Dests: dests,
+			Zip: zip, Unzip: unzip, Password: password, Quality: quality,
+			ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
+		})
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 			return
@@ -66,8 +70,8 @@ func (s *BotService) downloadTelegramTask(task *Task, fileID, outputDir string) 
 
 	file, localPath, link, err := s.resolveTelegramFile(fileID)
 	if err != nil {
-		task.SetError(fmt.Sprintf("Failed to resolve Telegram file: %v", err))
-		s.updateTaskStatus(task)
+		s.failTask(task, fmt.Sprintf("Failed to resolve Telegram file: %v", err))
+		s.cleanupTask(task)
 		return
 	}
 	task.Update(func() {
@@ -98,163 +102,109 @@ func (s *BotService) downloadTelegramTask(task *Task, fileID, outputDir string) 
 	s.HandlePostDownload(task, outputDir)
 }
 
+// localFileStall is how long a file that is still being written may stay the same size.
+var localFileStall = time.Minute
+
+// HandleLocalFileDownload continues with a file that is already on this machine. It is linked into the
+// task folder, not copied.
 func (s *BotService) HandleLocalFileDownload(task *Task, sourcePath, outputDir string) {
+	fail := func(format string, args ...any) {
+		s.failTask(task, fmt.Sprintf(format, args...))
+		s.cleanupTask(task)
+	}
+
 	var expectedSize int64
-	task.Read(func() {
-		expectedSize = task.TotalSize
-	})
+	task.Read(func() { expectedSize = task.TotalSize })
 
-	s.updateTaskStatus(task)
-
-	lastUpdate := time.Now()
-	var sameSizeCount int
-	var lastSize int64
-
+	lastSize, lastGrowth := int64(-1), time.Now()
 	for {
 		info, err := os.Stat(sourcePath)
 		if err != nil {
-			task.SetError(fmt.Sprintf("Local file not found: %v", err))
-			s.updateTaskStatus(task)
+			fail("Local file not found: %v", err)
 			return
 		}
-
-		currentSize := info.Size()
-
-		if expectedSize > 0 {
-			if currentSize >= expectedSize {
-				break
-			}
-
-			if time.Since(lastUpdate) >= 1*time.Second {
-				task.Update(func() {
-					task.DownloadedSize = currentSize
-					if expectedSize > 0 {
-						task.Progress = float64(currentSize) / float64(expectedSize) * 100
-					}
-				})
-				s.updateTaskStatus(task)
-				lastUpdate = time.Now()
-			}
-		} else {
+		if info.IsDir() {
+			fail("Local file is a folder")
+			return
+		}
+		size := info.Size()
+		if size >= expectedSize {
+			task.Update(func() {
+				task.TotalSize, task.DownloadedSize, task.Progress = size, size, 100
+			})
 			break
 		}
-
-		if currentSize == lastSize {
-			sameSizeCount++
-		} else {
-			sameSizeCount = 0
+		if size != lastSize {
+			lastSize, lastGrowth = size, time.Now()
+		} else if time.Since(lastGrowth) > localFileStall {
+			fail("Local file stopped growing at %s of %s", utils.FormatBytes(size), utils.FormatBytes(expectedSize))
+			return
 		}
-		lastSize = currentSize
+		task.Update(func() {
+			task.DownloadedSize = size
+			task.Progress = float64(size) / float64(expectedSize) * 100
+		})
+		s.updateTaskStatus(task)
 
 		select {
 		case <-task.Ctx.Done():
+			s.cleanupTask(task)
 			return
-		case <-time.After(1 * time.Second):
+		case <-time.After(time.Second):
 		}
 	}
 
-	info, err := os.Stat(sourcePath)
+	name := task.FileName
+	if name == "" || name == UnknownFile {
+		name = filepath.Base(sourcePath)
+	}
+	link := filepath.Join(outputDir, name)
+	_ = os.Remove(link) // left over from before a restart
+	source, err := filepath.Abs(sourcePath)
+	if err == nil {
+		err = os.Symlink(source, link)
+	}
 	if err != nil {
-		task.SetError(fmt.Sprintf("Local file not found: %v", err))
-		s.updateTaskStatus(task)
+		fail("Failed to open local file: %v", err)
 		return
 	}
-
-	fileName := task.FileName
-	if fileName == "" || fileName == UnknownFile {
-		fileName = filepath.Base(sourcePath)
-	}
-	destPath := filepath.Join(outputDir, fileName)
-
-	task.Update(func() {
-		task.TotalSize = info.Size()
-		task.DownloadedSize = 0
-		task.Progress = 0
-	})
-	s.updateTaskStatus(task)
-
-	cleanedSource := filepath.Clean(sourcePath)
-	source, err := os.Open(cleanedSource)
-	if err != nil {
-		task.SetError(fmt.Sprintf("Failed to open source file: %v", err))
-		s.updateTaskStatus(task)
-		return
-	}
-	defer func() { _ = source.Close() }()
-
-	cleanedDest := filepath.Clean(destPath)
-	dest, err := os.Create(cleanedDest)
-	if err != nil {
-		task.SetError(fmt.Sprintf("Failed to create destination file: %v", err))
-		s.updateTaskStatus(task)
-		return
-	}
-	defer func() { _ = dest.Close() }()
-
-	buf := make([]byte, 32*1024)
-	var copied int64
-	startTime := time.Now()
-	lastUpdate = time.Now()
-
-	task.Update(func() {
-		task.DownloadedSize = 0
-		task.Progress = 0
-	})
-	s.updateTaskStatus(task)
-
-	for {
-		nr, readErr := source.Read(buf)
-		if nr > 0 {
-			nw, writeErr := dest.Write(buf[0:nr])
-			if nw > 0 {
-				copied += int64(nw)
-			}
-			if writeErr != nil {
-				task.SetError(fmt.Sprintf("Failed to copy file: %v", writeErr))
-				s.updateTaskStatus(task)
-				return
-			}
-			if nr != nw {
-				task.SetError("Failed to copy file: short write")
-				s.updateTaskStatus(task)
-				return
-			}
-		}
-
-		if time.Since(lastUpdate) >= 1*time.Second {
-			task.Update(func() {
-				task.DownloadedSize = copied
-				if task.TotalSize > 0 {
-					task.Progress = float64(copied) / float64(task.TotalSize) * 100
-				}
-				elapsed := time.Since(startTime).Seconds()
-				if elapsed > 0 {
-					task.Speed = int64(float64(copied) / elapsed)
-					if task.Speed > 0 && task.TotalSize > 0 {
-						remaining := task.TotalSize - copied
-						task.ETA = time.Duration(remaining/task.Speed) * time.Second
-					}
-				}
-			})
-			s.updateTaskStatus(task)
-			lastUpdate = time.Now()
-		}
-
-		if readErr != nil {
-			if readErr == io.EOF {
-				break
-			}
-			task.SetError(fmt.Sprintf("Failed to copy file: %v", readErr))
-			s.updateTaskStatus(task)
-			return
-		}
-	}
-
-	task.Update(func() {
-		task.DownloadedSize = task.TotalSize
-		task.Progress = 100
-	})
-	s.updateTaskStatus(task)
-
 	s.HandlePostDownload(task, outputDir)
+}
+
+const maxCookiesFile = 1 << 20
+
+// SaveCookies installs a cookies.txt that an admin sent to the bot.
+func (s *BotService) SaveCookies(message *tgbotapi.Message) {
+	// The file can sign in to websites as the sender, so it should not stay in the chat.
+	defer func() { _, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, message.MessageID)) }()
+
+	path, err := s.DownloadTelegramFile(message.Document.FileID, message.Document.FileName)
+	if err == nil {
+		defer func() { _ = os.RemoveAll(filepath.Dir(path)) }()
+		err = installCookies(path, filepath.Join(s.Config.ConfigDir, "cookies.txt"))
+	}
+	if err != nil {
+		slog.Error("Failed to save cookies.txt", "error", utils.RedactToken(err.Error()))
+		s.reply(message, GetErrorMessage("COOKIES", utils.EscapeMarkdownV2(utils.RedactToken(err.Error()))))
+		return
+	}
+	s.reply(message, GetSuccessMessage("COOKIES", "File cookies\\.txt disimpan dan dipakai untuk unduhan berikutnya\\."))
+}
+
+func installCookies(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if info.Size() > maxCookiesFile {
+		return fmt.Errorf("%w: cookies.txt is larger than 1 MB", domain.ErrInvalidInput)
+	}
+	content, err := os.ReadFile(src) // #nosec G304 -- a file the bot just downloaded
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(string(content), "\t") {
+		return fmt.Errorf("%w: not a cookies.txt in Netscape format", domain.ErrInvalidInput)
+	}
+	return os.WriteFile(dst, content, 0o600) // #nosec G703 -- dst is a fixed name in the config folder
 }

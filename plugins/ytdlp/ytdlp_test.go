@@ -2,7 +2,9 @@ package ytdlp
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -22,6 +24,29 @@ func TestGetPlaylistMetadata_PassesURL(t *testing.T) {
 	}
 	if !slices.Equal(got[len(got)-2:], []string{"--", "https://x/list"}) {
 		t.Errorf("url is not the last argument: %q", got)
+	}
+}
+
+func TestBurnSubtitles_UsesTheFirstWantedLanguage(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	dir := t.TempDir()
+	var used string
+	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		content, _ := os.ReadFile(filepath.Join(dir, "sub.srt"))
+		used = string(content)
+		return exec.CommandContext(ctx, "touch", args[len(args)-1])
+	}
+	for _, name := range []string{"it's a [film].mp4", "it's a [film].en.srt", "it's a [film].id.srt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (&Engine{}).burnSubtitles(context.Background(), dir, "fr, id,en"); err != nil {
+		t.Fatal(err)
+	}
+	if used != "it's a [film].id.srt" {
+		t.Errorf("burned %q, want the Indonesian subtitle", used)
 	}
 }
 

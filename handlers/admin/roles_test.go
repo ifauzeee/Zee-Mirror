@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
@@ -16,7 +17,8 @@ import (
 	"zee-mirror/internal/service"
 )
 
-func TestRoles_OnlyOwnerChangesAdmins(t *testing.T) {
+func newRolesService(t *testing.T) (*service.BotService, *database.DB) {
+	t.Helper()
 	db, err := database.NewDB("sqlite", t.TempDir(), "", "../../migrations")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
@@ -30,10 +32,47 @@ func TestRoles_OnlyOwnerChangesAdmins(t *testing.T) {
 	t.Cleanup(srv.Close)
 	bot, err := tgbotapi.NewBotAPIWithClient("1:x", srv.URL+"/bot%s/%s", srv.Client())
 	require.NoError(t, err)
-	cfg := &config.Config{OwnerID: 1}
-	s := &service.BotService{Config: cfg, Bot: bot, DB: db, Auth: service.NewAuthService(cfg, db, db)}
+	cfg := &config.Config{OwnerID: 1, DefaultMaxDailyTasks: -1, DefaultMaxDailyBandwidth: -1}
+	return &service.BotService{Config: cfg, Bot: bot, DB: db, Auth: service.NewAuthService(cfg, db, db)}, db
+}
 
-	from := func(id int64) *tgbotapi.Message { return &tgbotapi.Message{From: &tgbotapi.User{ID: id}} }
+func from(id int64) *tgbotapi.Message { return &tgbotapi.Message{From: &tgbotapi.User{ID: id}} }
+
+func TestAuthorize_KeepsWhatWasSet(t *testing.T) {
+	s, db := newRolesService(t)
+	ctx := context.Background()
+	SetExpireHandler(s, from(1), "4 30")
+	SetLimitHandler(s, from(1), "4 5 10GB")
+	for _, bad := range []string{"4 -7 10GB", "4 0 10GB", "4 5 0", "4 5 abc"} {
+		SetLimitHandler(s, from(1), bad)
+	}
+	SetExpireHandler(s, from(1), "4 -5")
+	HandleUnauth(s, from(1), "4")
+	HandleAuth(s, from(1), "4")
+	HandleAuth(s, from(1), "3")
+	u, err := db.GetByID(ctx, 4)
+	require.NoError(t, err)
+	require.Equal(t, "authorized", u.Role)
+	require.Equal(t, 5, u.MaxDailyTasks)
+	require.True(t, u.ExpiresAt.Valid && u.ExpiresAt.Time.After(time.Now()))
+	SetExpireHandler(s, from(1), "4 -1")
+	u, err = db.GetByID(ctx, 4)
+	require.NoError(t, err)
+	require.False(t, u.ExpiresAt.Valid)
+	u, err = db.GetByID(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, "admin", u.Role, "/authorize must not demote an admin")
+
+	HandleAuth(s, from(1), "9 new")
+	u, err = db.GetByID(ctx, 9)
+	require.NoError(t, err)
+	require.Equal(t, "authorized", u.Role)
+	require.Equal(t, -1, u.MaxDailyTasks)
+}
+
+func TestRoles_OnlyOwnerChangesAdmins(t *testing.T) {
+	s, db := newRolesService(t)
+	ctx := context.Background()
 	role := func(id int64) string {
 		u, getErr := db.GetByID(ctx, id)
 		require.NoError(t, getErr)

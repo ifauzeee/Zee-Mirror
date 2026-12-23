@@ -25,6 +25,7 @@ func (s *BotService) processTask(task *Task) {
 		url = task.URL
 	})
 
+	defer s.TaskManager.playlistItemDone(task)
 	if status == StatusCancelled {
 		slog.Info("Skipping cancelled task", "taskID", task.ID)
 		return
@@ -39,16 +40,10 @@ func (s *BotService) processTask(task *Task) {
 		defer s.startCheckpoints(task)()
 	}
 
-	if task.Type == TypeMirror || task.Type == TypeLeech {
-		if engine, name, ok := registry.SuggestDownloadEngine(url, s.Config); ok {
-			slog.Info("Using plugin for link", "taskID", task.ID, "engine", name)
-			s.executeDownloadEngine(engine, task)
-			return
-		}
-	}
-
 	switch task.Type {
-	case TypeMirror, TypeLeech, TypeTorrent, TypeViking:
+	case TypeMirror, TypeLeech:
+		s.executeDownloadEngine(s.engineFor(url), task)
+	case TypeTorrent, TypeViking:
 		s.executeDownloadEngine(s.TaskManager.Aria2Engine, task)
 	case TypeYTDLP, TypeYTDLPLeech:
 		s.executeDownloadEngine(s.TaskManager.YTDLPEngine, task)
@@ -61,6 +56,15 @@ func (s *BotService) processTask(task *Task) {
 		task.SetError(fmt.Sprintf("Unknown task type: %s", task.Type))
 		s.updateTaskStatus(task)
 	}
+}
+
+// engineFor returns the plugin for this link, or aria2.
+func (s *BotService) engineFor(url string) downloader.DownloadEngine {
+	if engine, name, ok := registry.SuggestDownloadEngine(url, s.Config); ok {
+		slog.Info("Using plugin for link", "engine", name)
+		return engine
+	}
+	return s.TaskManager.Aria2Engine
 }
 
 // startCheckpoints saves the task's progress until the returned function is called.
@@ -124,15 +128,20 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 
 	firstUpdate := true
 	lastUpdate := time.Now()
-	err := engine.Download(task.Ctx, &task.Task, outputDir, func(up downloader.ProgressUpdate) {
-		task.UpdateFromProgressUpdate(up)
+	err := s.withDiskSpace(task.Ctx, func(ctx context.Context, stop context.CancelCauseFunc) error {
+		return engine.Download(ctx, &task.Task, outputDir, func(up downloader.ProgressUpdate) {
+			task.UpdateFromProgressUpdate(up)
 
-		if firstUpdate || time.Since(lastUpdate) >= 3*time.Second {
-			s.updateTaskStatus(task)
-			lastUpdate = time.Now()
-			_ = task.SaveToDB()
-			firstUpdate = false
-		}
+			if firstUpdate || time.Since(lastUpdate) >= 3*time.Second {
+				if err := s.checkDiskSpace(remainingSize(task, up)); err != nil {
+					stop(err)
+				}
+				s.updateTaskStatus(task)
+				lastUpdate = time.Now()
+				_ = task.SaveToDB()
+				firstUpdate = false
+			}
+		})
 	})
 
 	slog.Info("Download engine returned", "taskID", task.ID, "error", err)
@@ -144,6 +153,11 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 			return
 		}
 		if s.TaskManager.IsShuttingDown() {
+			return
+		}
+		if errors.Is(err, errDiskFull) {
+			s.failTask(task, err.Error())
+			s.cleanupTask(task)
 			return
 		}
 		categorizedErr := domain.CategorizeError(err)
@@ -211,18 +225,7 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 		}
 	}
 
-	sha256Hex, err := calculateSHA256(task.LocalPath)
-	if err != nil {
-		slog.Warn("Failed to calculate SHA256", "taskID", task.ID, "path", task.LocalPath, "error", err)
-	} else {
-		task.Update(func() {
-			task.MD5 = sha256Hex
-		})
-		if updateErr := s.TaskManager.DB.UpdateMD5(context.Background(), task.ID, sha256Hex); updateErr != nil {
-			slog.Warn("Failed to persist SHA256", "taskID", task.ID, "error", updateErr)
-		}
-	}
-
+	var err error
 	switch task.Type {
 	case TypeLeech, TypeYTDLPLeech:
 		slog.Info("Starting Telegram upload", "taskID", task.ID)

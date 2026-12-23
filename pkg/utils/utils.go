@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"zee-mirror/pkg/netguard"
 )
@@ -557,6 +559,33 @@ func ResolveFileName(urlStr string) string {
 
 	return ""
 }
+
+// RunPiped runs cmd and passes its output to the two readers. It returns after both have read
+// everything; reading from cmd.StdoutPipe while waiting would lose the last lines.
+func RunPiped(cmd *exec.Cmd, stdout, stderr func(io.Reader)) error {
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	cmd.Stdout, cmd.Stderr = outW, errW
+	// A child process can keep the output open after cmd itself was stopped.
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	var wg sync.WaitGroup
+	for r, read := range map[*io.PipeReader]func(io.Reader){outR: stdout, errR: stderr} {
+		wg.Go(func() {
+			read(r)
+			_, _ = io.Copy(io.Discard, r)
+		})
+	}
+	err := cmd.Wait()
+	_ = outW.Close()
+	_ = errW.Close()
+	wg.Wait()
+	return err
+}
+
 func ScanLinesWithCR(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if atEOF && len(data) == 0 {
 		return 0, nil, nil
@@ -620,13 +649,6 @@ func DownloadFile(ctx context.Context, url, dst string) error {
 
 	_, err = io.Copy(out, resp.Body)
 	return err
-}
-
-func BoolToEmoji(b bool) string {
-	if b {
-		return "✅"
-	}
-	return "❌"
 }
 
 func IsGenericName(name string) bool {

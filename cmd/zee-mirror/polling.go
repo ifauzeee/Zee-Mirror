@@ -39,7 +39,7 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 				isStart := update.Message.IsCommand() && update.Message.Command() == "start"
 
 				if !botSvc.IsAuthorized(update.Message.From.ID) && !isStart {
-					slog.Warn("Unauthorized access attempt", "userID", update.Message.From.ID, "username", update.Message.From.UserName, "text", update.Message.Text)
+					slog.Warn("Unauthorized access attempt", "userID", update.Message.From.ID)
 
 					msg := tgbotapi.NewMessage(update.Message.Chat.ID, service.GetErrorMessage("ACCESS DENIED", "Anda belum terautentikasi untuk menggunakan bot ini.\nSilakan hubungi Owner untuk mendapatkan akses."))
 					msg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -50,7 +50,7 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 				go func() {
 					defer func() {
 						if r := recover(); r != nil {
-							slog.Error("PANIC in message handler", "recover", r, "user", update.Message.From.ID, "text", update.Message.Text)
+							slog.Error("PANIC in message handler", "recover", r, "user", update.Message.From.ID)
 						}
 					}()
 					r.HandleMessage(update.Message)
@@ -60,7 +60,7 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 				isHelp := strings.HasPrefix(data, "help:")
 
 				if !botSvc.IsAuthorized(update.CallbackQuery.From.ID) && !isHelp {
-					slog.Warn("Unauthorized callback attempt", "userID", update.CallbackQuery.From.ID, "username", update.CallbackQuery.From.UserName, "data", data)
+					slog.Warn("Unauthorized callback attempt", "userID", update.CallbackQuery.From.ID)
 
 					cb := tgbotapi.NewCallback(update.CallbackQuery.ID, "🚫 Access Denied")
 					_, _ = botSvc.Bot.Request(cb)

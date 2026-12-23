@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 	"zee-mirror/internal/domain"
 )
@@ -25,11 +26,12 @@ func (db *DB) GetRecoverable(ctx context.Context) ([]TaskRecord, error) {
 	for rows.Next() {
 		t, err := scanTask(rows.Scan)
 		if err != nil {
+			slog.Error("Error scanning recoverable task", "error", err)
 			continue
 		}
 		tasks = append(tasks, *t)
 	}
-	return tasks, nil
+	return tasks, rows.Err()
 }
 
 func (db *DB) SaveCheckpoint(ctx context.Context, cp domain.TaskCheckpoint) error {

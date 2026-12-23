@@ -22,7 +22,7 @@
       --surface-2: #f1f1ef;
       --border: #e9e9e5;
       --text: #20201e;
-      --muted: #90908b;
+      --muted: #6b6b66;
       --accent: #23865c;
       --accent-bg: #e8f5ed;
       --danger: #dc5555;
@@ -141,14 +141,14 @@
     }
 
     .brand-sub {
-      font-size: 10px;
+      font-size: 12px;
       color: var(--muted);
     }
 
     .nav-label {
       padding: 0 10px;
       color: var(--muted);
-      font-size: 10px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 1.2px;
       text-transform: uppercase;
@@ -199,7 +199,7 @@
 
     .connection-desc {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       margin-top: 5px;
     }
 
@@ -297,7 +297,7 @@
     }
 
     .eyebrow {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--accent);
       font-weight: 700;
       letter-spacing: 1.4px;
@@ -318,7 +318,7 @@
 
     .date-label {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       white-space: nowrap;
     }
 
@@ -375,7 +375,7 @@
     }
 
     .stat-note {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--muted);
       margin-top: 3px;
     }
@@ -401,7 +401,7 @@
 
     .section-caption {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
     }
 
     .system-grid {
@@ -544,7 +544,7 @@
     }
 
     .task-count {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--muted);
       padding: 5px 10px;
       border-radius: 20px;
@@ -589,7 +589,7 @@
 
     .task-url {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -597,7 +597,7 @@
     }
 
     .status {
-      font-size: 10px;
+      font-size: 12px;
       font-weight: 700;
       border-radius: 6px;
       padding: 5px 9px;
@@ -627,7 +627,7 @@
       display: flex;
       justify-content: space-between;
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       margin-bottom: 8px;
     }
 
@@ -660,7 +660,7 @@
     }
 
     .task-speed {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--muted);
     }
 
@@ -670,7 +670,7 @@
       border: 1px solid var(--border);
       border-radius: 7px;
       padding: 5px 10px;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       transition: .2s;
     }
@@ -710,7 +710,7 @@
 
     .empty-desc {
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       margin-top: 4px;
     }
 
@@ -724,7 +724,7 @@
       justify-content: space-between;
       gap: 10px;
       color: var(--muted);
-      font-size: 10px;
+      font-size: 12px;
     }
 
     /* LOGIN */
@@ -777,7 +777,7 @@
 
     .error-text {
       color: var(--danger);
-      font-size: 11px;
+      font-size: 12px;
       margin-top: 12px;
       min-height: 17px;
     }
@@ -926,6 +926,15 @@
       }
     }
 
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
       *,
@@ -979,6 +988,7 @@
       <form id="loginForm">
         <div class="input-wrap">
           <svg class="icon" aria-hidden="true"><use href="#i-key-round"></use></svg>
+          <label class="sr-only" for="key">Dashboard token</label>
           <input class="input" id="key" type="password" placeholder="Dashboard token" autocomplete="current-password"
             required>
         </div>
@@ -986,7 +996,7 @@
           <svg class="icon" aria-hidden="true"><use href="#i-log-in"></use></svg>
           Masuk ke Dashboard
         </button>
-        <div class="error-text" id="loginError"></div>
+        <div class="error-text" id="loginError" role="alert"></div>
       </form>
     </div>
   </div>
@@ -1057,7 +1067,7 @@
       <section class="stats-grid" id="stats">
         <div class="stat-card">
           <div class="stat-top">
-            Total Statistics
+            Total Tasks
             <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"></use></svg></span>
           </div>
           <div class="stat-value" id="statTotal">—</div>
@@ -1097,7 +1107,7 @@
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-cpu"></use></svg>
             </div>
             <div class="system-value" id="cpuValue">—%</div>
-            <div class="system-track">
+            <div class="system-track" id="cpuTrack" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100">
               <div class="system-fill" id="cpuBar"></div>
             </div>
           </div>
@@ -1108,7 +1118,7 @@
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-memory-stick"></use></svg>
             </div>
             <div class="system-value" id="ramValue">—%</div>
-            <div class="system-track">
+            <div class="system-track" id="ramTrack" role="progressbar" aria-label="RAM" aria-valuemin="0" aria-valuemax="100">
               <div class="system-fill" id="ramBar"></div>
             </div>
           </div>
@@ -1119,7 +1129,7 @@
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-hard-drive"></use></svg>
             </div>
             <div class="system-value" id="diskValue">—%</div>
-            <div class="system-track">
+            <div class="system-track" id="diskTrack" role="progressbar" aria-label="Disk" aria-valuemin="0" aria-valuemax="100">
               <div class="system-fill" id="diskBar"></div>
             </div>
           </div>
@@ -1138,6 +1148,7 @@
           <form class="add-form" id="addForm">
             <div class="input-wrap">
               <svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>
+              <label class="sr-only" for="url">Link atau magnet</label>
               <input class="input" id="url" placeholder="https://example.com/file.zip atau magnet:..." required>
             </div>
             <button class="primary-btn" id="mirrorBtn">
@@ -1175,7 +1186,7 @@
     </main>
   </div>
 
-  <div class="toast-container" id="toasts"></div>
+  <div class="toast-container" id="toasts" aria-live="polite"></div>
 
   <script>
     (() => {
@@ -1187,8 +1198,8 @@
       let ws = null;
       let retry = 0;
       let retryTimer = null;
+      let statsTimer = null;
       let reconnectEnabled = false;
-      let currentTasks = [];
       let isSubmitting = false;
       let isLoggingIn = false;
 
@@ -1265,6 +1276,7 @@
         reconnectEnabled = false;
         clearTimeout(retryTimer);
         retryTimer = null;
+        clearInterval(statsTimer);
 
         if (ws) {
           const old = ws;
@@ -1305,7 +1317,8 @@
         }
 
         if (!res.ok) {
-          throw new Error((await res.text()) || `HTTP ${res.status}`);
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || `HTTP ${res.status}`);
         }
 
         return res;
@@ -1360,21 +1373,22 @@
 
         const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
 
-        const socket = new WebSocket(
-          `${protocol}://${location.host}/api/ws?token=${encodeURIComponent(token)}`
-        );
+        const socket = new WebSocket(`${protocol}://${location.host}/api/ws`);
 
         ws = socket;
 
         socket.onopen = () => {
           if (ws !== socket) return;
 
-          retry = 0;
-          setConnection(true);
+          socket.send(token);
         };
 
         socket.onmessage = e => {
           if (ws !== socket) return;
+
+          // The server only sends data once it has accepted the token.
+          retry = 0;
+          setConnection(true);
 
           try {
             const m = JSON.parse(e.data);
@@ -1392,11 +1406,17 @@
           // Reconnection ditangani melalui onclose.
         };
 
-        socket.onclose = () => {
+        socket.onclose = e => {
           if (ws !== socket) return;
 
           ws = null;
           setConnection(false);
+
+          if (e.code === 1008) {
+            logout();
+            toast('Sesi berakhir. Silakan login kembali.', 'error');
+            return;
+          }
 
           if (!store.token || !reconnectEnabled) return;
 
@@ -1408,103 +1428,123 @@
 
       // TASKS
 
+      const cards = new Map(); // task ID -> card and the parts that change
+
+      function emptyState() {
+        const empty = el('div', 'empty-state');
+        const emptyIcon = el('div', 'empty-icon');
+        emptyIcon.append(icon('inbox'));
+        empty.append(
+          emptyIcon,
+          el('div', 'empty-title', 'Belum ada aktivitas'),
+          el('div', 'empty-desc', 'Task mirror akan muncul di sini.')
+        );
+        return empty;
+      }
+
+      function newCard(id) {
+        const c = {
+          card: el('article', 'task-card'),
+          name: el('div', 'task-name'),
+          url: el('div', 'task-url'),
+          badge: el('span'),
+          size: el('span'),
+          percent: el('strong'),
+          track: el('div', 'progress-track'),
+          fill: el('div', 'progress-fill'),
+          speed: el('span', 'task-speed'),
+          cancel: el('button', 'cancel-btn', 'Batal')
+        };
+
+        const top = el('div', 'task-top');
+        const info = el('div', 'task-info');
+        info.append(c.name, c.url);
+        top.append(info, c.badge);
+
+        const progress = el('div', 'progress-area');
+        const progressInfo = el('div', 'progress-info');
+        progressInfo.append(c.size, c.percent);
+        c.track.setAttribute('role', 'progressbar');
+        c.track.setAttribute('aria-valuemin', '0');
+        c.track.setAttribute('aria-valuemax', '100');
+        c.track.append(c.fill);
+        progress.append(progressInfo, c.track);
+
+        const footer = el('div', 'task-footer');
+        c.cancel.type = 'button';
+        c.cancel.onclick = async () => {
+          if (!confirm(`Batalkan "${c.name.textContent}"?`)) return;
+          c.cancel.disabled = true;
+
+          try {
+            await api('/api/tasks?id=' + encodeURIComponent(id), { method: 'DELETE' });
+            toast('Task dibatalkan.');
+          } catch (err) {
+            toast(err.message, 'error');
+            c.cancel.disabled = false;
+          }
+        };
+        footer.append(c.speed, c.cancel);
+
+        c.card.append(top, progress, footer);
+        return c;
+      }
+
+      function updateCard(c, t) {
+        const total = safeNumber(t.totalSize);
+        const done = safeNumber(
+          t.status === 'uploading' ? t.uploadedSize : t.downloadedSize
+        );
+        const percentage = total > 0
+          ? Math.min(100, Math.max(0, done / total * 100))
+          : 0;
+        const status = String(t.status || 'unknown');
+        const name = t.fileName || t.url || 'Unknown file';
+
+        c.name.textContent = name;
+        c.url.textContent = t.url || '';
+        c.badge.textContent = status;
+        c.badge.className = 'status ' + status.toLowerCase();
+        c.size.textContent = `${fmt(done)} / ${fmt(total)}`;
+        c.percent.textContent = `${percentage.toFixed(1)}%`;
+        c.fill.style.width = percentage + '%';
+        c.track.setAttribute('aria-valuenow', percentage.toFixed(0));
+        c.track.setAttribute('aria-label', name);
+        c.speed.textContent = `${fmt(t.speed)}/s`;
+        c.cancel.setAttribute('aria-label', 'Batalkan ' + name);
+      }
+
+      // Cards stay in place between updates, so a click or keyboard focus on "Batal" is not lost.
       function renderTasks(tasks) {
-        currentTasks = Array.isArray(tasks) ? tasks : [];
-
+        const list = Array.isArray(tasks) ? tasks : [];
         const box = $('tasks');
-        box.replaceChildren();
 
-        $('taskCount').textContent = `${currentTasks.length} Tasks`;
-        $('statActive').textContent = currentTasks.length;
+        $('taskCount').textContent = `${list.length} Tasks`;
+        $('statActive').textContent = list.length;
 
-        if (!currentTasks.length) {
-          const empty = el('div', 'empty-state');
-          const emptyIcon = el('div', 'empty-icon');
-          emptyIcon.append(icon('inbox'));
+        const ids = new Set(list.map(t => t.id));
+        for (const [id, c] of cards) {
+          if (!ids.has(id)) {
+            c.card.remove();
+            cards.delete(id);
+          }
+        }
 
-          empty.append(
-            emptyIcon,
-            el('div', 'empty-title', 'Belum ada aktivitas'),
-            el('div', 'empty-desc', 'Task mirror akan muncul di sini.')
-          );
-
-          box.append(empty);
+        if (!list.length) {
+          box.replaceChildren(emptyState());
           return;
         }
+        box.querySelector('.empty-state')?.remove();
 
-        for (const t of currentTasks) {
-          const total = safeNumber(t.totalSize);
-          const done = safeNumber(
-            t.status === 'uploading' ? t.uploadedSize : t.downloadedSize
-          );
-
-          const percentage = total > 0
-            ? Math.min(100, Math.max(0, done / total * 100))
-            : 0;
-
-          const status = String(t.status || 'unknown');
-          const card = el('article', 'task-card');
-
-          const top = el('div', 'task-top');
-          const info = el('div', 'task-info');
-
-          info.append(
-            el('div', 'task-name', t.fileName || t.url || 'Unknown file'),
-            el('div', 'task-url', t.url || '')
-          );
-
-          const badge = el('span', 'status', status);
-          badge.classList.add(status.toLowerCase());
-
-          top.append(info, badge);
-
-          const progress = el('div', 'progress-area');
-
-          const progressInfo = el('div', 'progress-info');
-          progressInfo.append(
-            el('span', '', `${fmt(done)} / ${fmt(total)}`),
-            el('strong', '', `${percentage.toFixed(1)}%`)
-          );
-
-          const track = el('div', 'progress-track');
-          const fill = el('div', 'progress-fill');
-          fill.style.width = percentage + '%';
-          track.append(fill);
-
-          progress.append(progressInfo, track);
-
-          const footer = el('div', 'task-footer');
-
-          const speed = el(
-            'span',
-            'task-speed',
-            `${fmt(t.speed)}/s`
-          );
-
-          const cancel = el('button', 'cancel-btn', 'Batal');
-          cancel.type = 'button';
-          cancel.setAttribute('aria-label', 'Batalkan task');
-
-          cancel.onclick = async () => {
-            cancel.disabled = true;
-
-            try {
-              await api('/api/tasks?id=' + encodeURIComponent(t.id), {
-                method: 'DELETE'
-              });
-
-              toast('Permintaan pembatalan berhasil dikirim.');
-            } catch (err) {
-              toast(err.message, 'error');
-              cancel.disabled = false;
-            }
-          };
-
-          footer.append(speed, cancel);
-          card.append(top, progress, footer);
-          box.append(card);
+        for (const t of list) {
+          let c = cards.get(t.id);
+          if (!c) {
+            c = newCard(t.id);
+            cards.set(t.id, c);
+            box.append(c.card); // tasks arrive oldest first
+          }
+          updateCard(c, t);
         }
-
       }
 
       // SYSTEM MONITOR
@@ -1523,6 +1563,7 @@
 
           $(`${name}Value`).textContent = value.toFixed(0) + '%';
           $(`${name}Bar`).style.width = value + '%';
+          $(`${name}Track`).setAttribute('aria-valuenow', value.toFixed(0));
         }
       }
 
@@ -1532,26 +1573,9 @@
         try {
           const s = await (await api('/api/stats')).json();
 
-          const entries = Object.entries(s || {});
-
-          $('statTotal').textContent = entries.length
-            ? String(entries.length)
-            : '0';
-
-          $('statTotal').title = entries
-            .map(([k, v]) => `${k}: ${v}`)
-            .join(' | ');
-
-          if (entries.length) {
-            const description = entries
-              .map(([k, v]) => `${k}: ${v}`)
-              .join(' · ');
-
-            $('statTotal').parentElement.querySelector('.stat-note').textContent =
-              description.length > 70
-                ? description.slice(0, 67) + '...'
-                : description;
-          }
+          $('statTotal').textContent = safeNumber(s.total_tasks);
+          $('statTotal').parentElement.querySelector('.stat-note').textContent =
+            `${safeNumber(s.completed_tasks)} selesai · ${safeNumber(s.failed_tasks)} gagal · ${fmt(s.total_bandwidth)}`;
 
         } catch (err) {
           // Statistik bersifat opsional.
@@ -1616,6 +1640,8 @@
 
         renderTasks([]);
         loadStats();
+        clearInterval(statsTimer);
+        statsTimer = setInterval(loadStats, 60000);
         connect();
       }
 

@@ -1,10 +1,13 @@
 package utils
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -625,7 +628,17 @@ func TestTruncateString(t *testing.T) {
 	}
 }
 
-func TestFormatStatusEmojiBoolToEmoji(t *testing.T) {
+func TestRunPiped_ReadsEverything(t *testing.T) {
+	var out, errOut []byte
+	err := RunPiped(exec.CommandContext(context.Background(), "sh", "-c", "seq 20000; echo oops >&2; exit 3"),
+		func(r io.Reader) { out, _ = io.ReadAll(r) },
+		func(r io.Reader) { errOut, _ = io.ReadAll(r) })
+	if err == nil || !strings.HasSuffix(string(out), "\n20000\n") || string(errOut) != "oops\n" {
+		t.Errorf("err = %v, last output %q, stderr %q", err, out[max(0, len(out)-10):], errOut)
+	}
+}
+
+func TestFormatStatusAndEmoji(t *testing.T) {
 	if FormatStatus("") != "" || FormatStatus("queued") != "Queued" {
 		t.Error("FormatStatus wrong")
 	}
@@ -634,9 +647,6 @@ func TestFormatStatusEmojiBoolToEmoji(t *testing.T) {
 	}
 	if got := StatusEmoji("nonsense"); got != "❓" {
 		t.Errorf("StatusEmoji(nonsense) = %q", got)
-	}
-	if BoolToEmoji(true) == BoolToEmoji(false) {
-		t.Error("BoolToEmoji wrong")
 	}
 }
 

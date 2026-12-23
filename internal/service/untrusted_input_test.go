@@ -14,13 +14,15 @@ import (
 
 func TestCreateTask_NameStaysInTaskFolder(t *testing.T) {
 	tm, _ := newTestTaskManager(t)
-	task, err := tm.CreateTask(service.TypeMirror, "https://example.com/a", "../../config/rclone.conf",
-		1, 1, 0, 123, false, false, "", "", 0, "", false)
+	task, err := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: "https://example.com/a", FileName: "../../config/rclone.conf",
+		ChatID: 1, MessageID: 1, UserID: 123,
+	})
 	require.NoError(t, err)
 	require.Equal(t, ".._.._config_rclone.conf", task.FileName)
 	require.Equal(t, task.FileName, task.OrigFileName)
 
-	sub, err := tm.CreatePlaylistSubTask(task, "https://example.com/b", "../x", 1, 1, service.TypeYTDLP, "")
+	sub, err := tm.CreatePlaylistSubTask(task, service.NewTask{Type: service.TypeYTDLP, URL: "https://example.com/b", FileName: "../x"}, 1, 1)
 	require.NoError(t, err)
 	require.Equal(t, ".._x", sub.FileName)
 }

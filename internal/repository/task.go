@@ -13,7 +13,6 @@ type TaskRepository interface {
 	GetRecoverable(ctx context.Context) ([]domain.TaskRecord, error)
 	UpdateStatus(ctx context.Context, id, status, err string) error
 	SetNotifyURLByUser(ctx context.Context, userID int64, url string) error
-	UpdateMD5(ctx context.Context, id, md5 string) error
 	DeleteOld(ctx context.Context, before string) (int, error)
 
 	GetBotStats(ctx context.Context) (map[string]interface{}, error)

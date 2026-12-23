@@ -1,7 +1,6 @@
 package uploader
 
 import (
-	"path/filepath"
 	"strings"
 
 	"context"
@@ -84,9 +83,6 @@ func TestUpload_SuccessWithFakeRclone(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
-	}
-	if task.RemoteURL != "http://fake.link" {
-		t.Errorf("RemoteURL = %q, want direct link", task.RemoteURL)
 	}
 	if task.RemotePath == "" {
 		t.Error("RemotePath not set")
@@ -172,20 +168,65 @@ func TestUpload_FailoverToFallbackRemote(t *testing.T) {
 	mu.Unlock()
 }
 
-func TestFallbackDests(t *testing.T) {
-	r := &RcloneUploader{cfg: &config.Config{
-		RcloneDestFallbacks:   []string{" backup:/B ", "", "second:/C"},
-		SmartAutoOrganization: true,
-	}}
-	got := r.fallbackDests("Video")
-	want := []string{filepath.Join("backup:/B", "Video"), filepath.Join("second:/C", "Video")}
-	if len(got) != len(want) {
-		t.Fatalf("fallbackDests() = %v, want %v", got, want)
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Errorf("dest[%d] = %q, want %q", i, got[i], want[i])
+func TestUpload_FallbackUsesSameSubfolderAsMain(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = failoverTool()
+
+	r, task := testUploader(t)
+	r.cfg.RcloneDestFallbacks = []string{"backup:/B"}
+	for organize, want := range map[bool]string{false: "backup:/B/movie.mkv", true: "backup:/B/🎥 Videos/movie.mkv"} {
+		r.cfg.SmartAutoOrganization = organize
+		if err := r.Upload(context.Background(), task, func(ProgressUpdate) {}); err != nil {
+			t.Fatal(err)
 		}
+		if task.RemotePath != want {
+			t.Errorf("organize %v: RemotePath = %q, want %q", organize, task.RemotePath, want)
+		}
+	}
+}
+
+func TestUpload_ReportsFailedSecondDestination(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		exit := 0
+		if len(args) > 2 && args[2] == "s3:/copy" {
+			exit = 1
+		}
+		return fakeTool(exit, `{"ID":"abc"}`, "")(ctx, name, args...)
+	}
+
+	r, task := testUploader(t)
+	task.Dest2 = "s3:/copy"
+	var shown string
+	err := r.Upload(context.Background(), task, func(p ProgressUpdate) {
+		if p.Error != "" {
+			shown = p.Error
+		}
+	})
+	if err != nil || !strings.Contains(shown, "s3:/copy") {
+		t.Fatalf("err = %v, shown = %q", err, shown)
+	}
+}
+
+func TestCloudLink_NeverSharesTheFile(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		out := map[string]string{"listremotes": "gdrive: drive\none: onedrive\n", "lsjson": `{"ID":"abc","IsDir":false}`}[args[0]]
+		if out == "" {
+			t.Errorf("unexpected rclone %v", args)
+		}
+		return fakeTool(0, out, "")(ctx, name, args...)
+	}
+
+	r, _ := testUploader(t)
+	if got := r.CloudLink(context.Background(), "gdrive:/a.zip"); got != "https://drive.google.com/file/d/abc/view" {
+		t.Errorf("drive link = %q", got)
+	}
+	if got := r.CloudLink(context.Background(), "one:/a.zip"); got != "" {
+		t.Errorf("link for other storage = %q, want none", got)
 	}
 }
 

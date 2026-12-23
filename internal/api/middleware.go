@@ -12,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"zee-mirror/internal/domain"
-	"zee-mirror/internal/repository"
 
 	"github.com/getsentry/sentry-go"
 )
@@ -100,8 +98,9 @@ var trustProxyHeaders bool
 func getClientIP(r *http.Request) string {
 	if trustProxyHeaders {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			// The proxy appends the address it saw; everything before it was sent by the client.
 			parts := strings.Split(xff, ",")
-			return strings.TrimSpace(parts[0])
+			return strings.TrimSpace(parts[len(parts)-1])
 		}
 		if xri := r.Header.Get("X-Real-IP"); xri != "" {
 			return xri
@@ -114,27 +113,8 @@ func getClientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
-func globalMiddleware(next http.Handler, allowedOrigin string, auditRepo repository.AuditRepository) http.Handler {
+func globalMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin := allowedOrigin
-		if origin == "*" {
-			if reqOrigin := r.Header.Get("Origin"); reqOrigin != "" {
-				origin = reqOrigin
-			}
-		}
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-API-Key, Authorization")
-		w.Header().Set("Access-Control-Max-Age", "86400")
-		if origin != "*" {
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Vary", "Origin")
-		}
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-
 		reqID := r.Header.Get("X-Request-ID")
 		if reqID == "" {
 			reqID = fmt.Sprintf("req-%d", time.Now().UnixNano())
@@ -145,9 +125,8 @@ func globalMiddleware(next http.Handler, allowedOrigin string, auditRepo reposit
 		ctx := context.WithValue(r.Context(), requestIDKey, reqID)
 		r = r.WithContext(ctx)
 
-		// Websocket and the Telegram webhook skip limiter, audit and gzip: Telegram sends
-		// every update from a few IPs and would be throttled by the per-IP limit.
-		if strings.HasPrefix(r.URL.Path, "/api/ws") || r.URL.Path == "/api/telegram/webhook" {
+		// Telegram sends every update from a few IPs and would be throttled by the per-IP limit.
+		if r.URL.Path == "/api/telegram/webhook" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -164,36 +143,9 @@ func globalMiddleware(next http.Handler, allowedOrigin string, auditRepo reposit
 		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(globalRateLimiter.window).Unix(), 10))
 
 		if !globalRateLimiter.Allow(rlKey) {
-			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", strconv.Itoa(int(globalRateLimiter.window.Seconds())))
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":"rate limit exceeded","retry_after":` + strconv.Itoa(int(globalRateLimiter.window.Seconds())) + `}`))
+			writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 			return
-		}
-
-		// Only requests that change something: logging every GET (and every static file)
-		// wrote one DB row per page asset on a single-connection SQLite.
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			actorName := "anonymous"
-			if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {
-				actorName = "dashboard"
-			} else if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-				actorName = "dashboard(jwt)"
-			}
-			if auditRepo != nil {
-				// #nosec G118 -- fire-and-forget audit log must outlive request lifecycle
-				go func(action, actorName, resource, details, ip string) {
-					if err := auditRepo.LogAudit(context.Background(), domain.AuditEntry{
-						Action:    action,
-						ActorName: actorName,
-						Resource:  resource,
-						Details:   details,
-						IPAddress: ip,
-					}); err != nil {
-						slog.Debug("Failed to log audit entry", "error", err)
-					}
-				}(r.Method+" "+r.URL.Path, actorName, r.URL.Path, r.URL.RawQuery, clientIP)
-			}
 		}
 
 		defer func() {
@@ -201,11 +153,12 @@ func globalMiddleware(next http.Handler, allowedOrigin string, auditRepo reposit
 				sentry.CurrentHub().Recover(panicked)
 				sentry.Flush(2 * time.Second)
 				slog.Error("API panic recovered", "path", r.URL.Path, "panic", panicked)
-				http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
+				writeError(w, http.StatusInternalServerError, "internal server error")
 			}
 		}()
 
-		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// A websocket takes over the connection, which the gzip writer does not support.
+		if r.URL.Path != "/api/ws" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			w.Header().Set("Content-Encoding", "gzip")
 			gz := gzip.NewWriter(w)
 			defer gz.Close()

@@ -138,6 +138,13 @@ func TestCategorizeError(t *testing.T) {
 	})
 }
 
+func TestCategorizeError_IgnoresNames(t *testing.T) {
+	err := errors.New(`open "/data/404.zip": input/output error for https://a/403/timeout`)
+	if got := domain.CategorizeError(err); !errors.Is(got, err) || errors.Is(got, domain.ErrNotFound) || errors.Is(got, domain.ErrAuth) || errors.Is(got, domain.ErrNetwork) {
+		t.Errorf("a name decided the category: %v", got)
+	}
+}
+
 func TestIsRetryable(t *testing.T) {
 	t.Run("NilError", func(t *testing.T) {
 		assert.False(t, domain.IsRetryable(nil))

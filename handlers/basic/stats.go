@@ -90,6 +90,15 @@ func GetStatsKeyboard() tgbotapi.InlineKeyboardMarkup {
 	)
 }
 
+// statsKeyboardFor adds a way back to the menu. It is left out below a chart: the menu is a text message.
+func statsKeyboardFor(message *tgbotapi.Message) tgbotapi.InlineKeyboardMarkup {
+	kb := GetStatsKeyboard()
+	if message.Photo == nil {
+		kb.InlineKeyboard = append(kb.InlineKeyboard, tgbotapi.NewInlineKeyboardRow(menuButton))
+	}
+	return kb
+}
+
 func FormatStatsMessage(stats map[string]interface{}, userStats *UserStats, dailyStats *DailyStats, userDailyStats *DailyStats) string {
 	var text strings.Builder
 
@@ -178,12 +187,6 @@ func formatDailyStatsDetailed(stats *DailyStats, title string, userStats *DailyS
 	fmt.Fprintf(&text, "❌ Failed: `%d`\n", stats.FailedTasks)
 	fmt.Fprintf(&text, "📊 Success Rate: `%.1f%%`\n", calculateSuccessRate(stats.CompletedTasks, stats.TotalTasks))
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(stats.TotalBandwidth)))
-	if stats.AverageSpeed > 0 {
-		fmt.Fprintf(&text, "⚡ Avg Speed: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatSpeed(stats.AverageSpeed)))
-	}
-	if stats.PeakConcurrent > 0 {
-		fmt.Fprintf(&text, "🔥 Peak Concurrent: `%d`\n", stats.PeakConcurrent)
-	}
 
 	if userStats != nil {
 		text.WriteString("\n👤 *YOUR ACTIVITY TODAY*\n")
@@ -341,7 +344,6 @@ func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 		dailyStats, _ := s.DB.GetTodayStats(ctx)
 		userDailyStats, _ := s.DB.GetUserTodayStats(ctx, callback.From.ID)
 		text = FormatStatsMessage(stats, userStats, dailyStats, userDailyStats)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔄 Statistics refreshed!"))
 
 	case CmdClose:
 		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
@@ -350,8 +352,9 @@ func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 		return
 	}
 
+	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 	if text != "" {
-		kb := GetStatsKeyboard()
+		kb := statsKeyboardFor(callback.Message)
 		if callback.Message.Photo != nil {
 			editMsg := tgbotapi.NewEditMessageCaption(callback.Message.Chat.ID, callback.Message.MessageID, text)
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2

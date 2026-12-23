@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 	"zee-mirror/internal/service"
@@ -20,7 +21,12 @@ const (
 	CmdClose   = "close"
 )
 
-func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args string, editMessageID int) {
+func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args string) {
+	ShowDriveList(s, message, args, 0, 0)
+}
+
+// ShowDriveList shows one page of a folder in a new message, or in an existing one if editMessageID is set.
+func ShowDriveList(s *service.BotService, message *tgbotapi.Message, args string, editMessageID, page int) {
 	if !s.IsAuthorized(message.From.ID) {
 		return
 	}
@@ -53,7 +59,16 @@ func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args stri
 		return
 	}
 
-	renderDriveList(s, message.Chat.ID, sent.MessageID, relPath, files)
+	slices.SortStableFunc(files, func(a, b service.DriveFile) int {
+		switch {
+		case a.IsDir == b.IsDir:
+			return 0
+		case a.IsDir:
+			return -1
+		}
+		return 1
+	})
+	renderDriveList(s, message.Chat.ID, sent.MessageID, relPath, files, page)
 }
 
 func insideFolder(path, base string) bool {
@@ -138,14 +153,14 @@ func tryJumpToFileInfo(s *service.BotService, message *tgbotapi.Message, message
 	return false
 }
 
-func renderDriveList(s *service.BotService, chatID int64, messageID int, relPath string, files []service.DriveFile) {
+func renderDriveList(s *service.BotService, chatID int64, messageID int, relPath string, files []service.DriveFile, page int) {
 	currentPathForUI := relPath
 	if !strings.HasPrefix(currentPathForUI, "/") {
 		currentPathForUI = "/" + currentPathForUI
 	}
 
-	text := formatDriveFileList(currentPathForUI, files)
-	keyboard := buildDriveNavigationKeyboard(s, files, relPath)
+	text := formatDriveFileList(currentPathForUI, files, page)
+	keyboard := buildDriveNavigationKeyboard(s, files, relPath, page)
 
 	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -183,7 +198,8 @@ func listDriveFiles(s *service.BotService, path string) ([]service.DriveFile, er
 	return files, nil
 }
 
-func formatDriveFileList(path string, files []service.DriveFile) string {
+// formatDriveFileList needs the folders first in files.
+func formatDriveFileList(path string, files []service.DriveFile, page int) string {
 	var text strings.Builder
 
 	text.WriteString("📂 *FILE MANAGER \\- GDRIVE*\n")
@@ -193,49 +209,36 @@ func formatDriveFileList(path string, files []service.DriveFile) string {
 	if len(files) == 0 {
 		text.WriteString("📭 _Folder ini kosong_\n")
 	} else {
-		folderCount := 0
-		fileCount := 0
+		section := ""
+		for _, f := range drivePage(files, page) {
+			title, line := "📄 *FILES*\n", ""
+			if f.IsDir {
+				title = "📁 *FOLDERS*\n"
+				line = fmt.Sprintf("%s `%s`\n", IconFolder, utils.EscapeMarkdownV2Code(utils.TruncateString(f.Name, 40)))
+			} else {
+				line = fmt.Sprintf("%s `%s` \\(%s\\)\n", getFileIcon(f.Name),
+					utils.EscapeMarkdownV2Code(utils.TruncateString(f.Name, 35)),
+					utils.EscapeMarkdownV2(utils.FormatBytes(f.Size)))
+			}
+			if title != section {
+				text.WriteString(title)
+				section = title
+			}
+			text.WriteString(line)
+		}
 
-		var folders []string
+		folderCount := 0
 		for _, f := range files {
 			if f.IsDir {
 				folderCount++
-				folders = append(folders, fmt.Sprintf("%s `%s`", IconFolder, utils.EscapeMarkdownV2Code(utils.TruncateString(f.Name, 40))))
 			}
 		}
-
-		if len(folders) > 0 {
-			text.WriteString("📁 *FOLDERS*\n")
-			for _, f := range folders {
-				text.WriteString(f + "\n")
-			}
-			text.WriteString("\n")
-		}
-
-		var fileList []string
-		for _, f := range files {
-			if !f.IsDir {
-				fileCount++
-				icon := getFileIcon(f.Name)
-				size := utils.FormatBytes(f.Size)
-				fileList = append(fileList, fmt.Sprintf("%s `%s` \\(%s\\)",
-					icon,
-					utils.EscapeMarkdownV2Code(utils.TruncateString(f.Name, 35)),
-					utils.EscapeMarkdownV2(size)))
-			}
-		}
-
-		if len(fileList) > 0 {
-			text.WriteString("📄 *FILES*\n")
-			for _, f := range fileList {
-				text.WriteString(f + "\n")
-			}
-			text.WriteString("\n")
-		}
-
-		text.WriteString("📊 *SUMMARY*\n")
+		text.WriteString("\n📊 *SUMMARY*\n")
 		fmt.Fprintf(&text, "📂 Folders: `%d`\n", folderCount)
-		fmt.Fprintf(&text, "📄 Files: `%d`\n", fileCount)
+		fmt.Fprintf(&text, "📄 Files: `%d`\n", len(files)-folderCount)
+		if pages := pageCount(len(files)); pages > 1 {
+			fmt.Fprintf(&text, "Halaman `%d/%d`\n", max(0, min(page, pages-1))+1, pages)
+		}
 	}
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")

@@ -65,10 +65,6 @@ func (s *BotService) performDiskCleanup() {
 			_ = os.RemoveAll(path)
 		}
 	}
-
-	if usage := s.GetDiskUsage(); usage > 90 {
-		slog.Warn("Disk usage critical", "usage", usage)
-	}
 }
 
 // usedByTask reports whether a waiting or running task still reads from this folder.
@@ -77,10 +73,6 @@ func (s *BotService) usedByTask(folder string) bool {
 		t.Read(func() { used = strings.Contains(filepath.ToSlash(t.URL), "/"+folder+"/") })
 		return used
 	})
-}
-
-func (s *BotService) GetDiskUsage() float64 {
-	return s.getDiskUsageOS()
 }
 
 func (s *BotService) startDatabaseCleanupWorker() {
@@ -108,7 +100,7 @@ func (s *BotService) startDatabaseCleanupWorker() {
 
 func (s *BotService) performDatabaseCleanup() {
 	ctx := context.Background()
-	threshold := time.Now().AddDate(0, 0, -s.Config.AutoCleanupDays).Format("2006-01-02 15:04:05")
+	threshold := time.Now().UTC().AddDate(0, 0, -s.Config.AutoCleanupDays).Format("2006-01-02 15:04:05")
 
 	deleted, err := s.DB.DeleteOld(ctx, threshold)
 	if err != nil {

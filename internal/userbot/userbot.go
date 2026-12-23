@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -24,14 +25,15 @@ import (
 )
 
 type UserBot struct {
-	Client  *telegram.Client
-	Config  *config.Config
-	Manager *peers.Manager
-	Sender  *message.Sender
-	Context context.Context
-	Cancel  context.CancelFunc
-	Mu      sync.RWMutex
-	Started bool
+	Client   *telegram.Client
+	Config   *config.Config
+	Manager  *peers.Manager
+	Sender   *message.Sender
+	Context  context.Context
+	Cancel   context.CancelFunc
+	Mu       sync.RWMutex
+	Started  bool
+	starting bool
 }
 
 var (
@@ -52,7 +54,7 @@ func (u *UserBot) Start() error {
 	u.Mu.Lock()
 	defer u.Mu.Unlock()
 
-	if u.Started {
+	if u.Started || u.starting {
 		return nil
 	}
 
@@ -83,6 +85,7 @@ func (u *UserBot) Start() error {
 	})
 
 	u.Client = client
+	u.starting = true
 
 	go func() {
 		if err := client.Run(ctx, func(ctx context.Context) error {
@@ -106,11 +109,14 @@ func (u *UserBot) Start() error {
 				slog.Warn("Failed to sync dialogs", "error", err)
 			}
 
-			self, _ := client.Self(ctx)
+			self, err := client.Self(ctx)
+			if err != nil {
+				return fmt.Errorf("read own account: %w", err)
+			}
 			slog.Info("✅ Userbot Connected", "user", self.Username, "id", self.ID)
 
 			u.Mu.Lock()
-			u.Started = true
+			u.Started, u.starting = true, false
 			u.Mu.Unlock()
 
 			<-ctx.Done()
@@ -118,7 +124,7 @@ func (u *UserBot) Start() error {
 		}); err != nil {
 			slog.Error("Userbot stopped", "error", err)
 			u.Mu.Lock()
-			u.Started = false
+			u.Started, u.starting = false, false
 			u.Mu.Unlock()
 		}
 	}()
@@ -129,14 +135,42 @@ func (u *UserBot) Start() error {
 func (u *UserBot) Stop() {
 	u.Mu.Lock()
 	defer u.Mu.Unlock()
-	if u.Started && u.Cancel != nil {
+	if u.Cancel != nil {
 		slog.Info("Stopping Userbot session gracefully...")
 		u.Cancel()
 		u.Started = false
 	}
 }
 
-func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(downloaded, total int64)) (string, error) {
+// parseLink reads https://t.me/<name>/<message>, with "c/<channel ID>" for a private channel and a
+// topic ID before the message ID in a group with topics.
+func parseLink(link string) (name string, channelID int64, msgID int, err error) {
+	invalid := fmt.Errorf("invalid Telegram message link")
+	parsed, err := url.Parse(link)
+	if err != nil {
+		return "", 0, 0, invalid
+	}
+	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+	private := parts[0] == "c"
+	if private || parts[0] == "s" { // "s" is the web preview of a public channel
+		parts = parts[1:]
+	}
+	if len(parts) != 2 && len(parts) != 3 {
+		return "", 0, 0, invalid
+	}
+	if msgID, err = strconv.Atoi(parts[len(parts)-1]); err != nil {
+		return "", 0, 0, invalid
+	}
+	if !private {
+		return parts[0], 0, msgID, nil
+	}
+	if channelID, err = strconv.ParseInt(parts[0], 10, 64); err != nil {
+		return "", 0, 0, invalid
+	}
+	return "", channelID, msgID, nil
+}
+
+func (u *UserBot) DownloadFile(ctx context.Context, link string, outputDir string, onProgress func(downloaded, total int64)) (string, error) {
 	u.Mu.RLock()
 	if !u.Started {
 		u.Mu.RUnlock()
@@ -144,46 +178,25 @@ func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(do
 	}
 	u.Mu.RUnlock()
 
-	isPrivate := strings.Contains(link, "/c/")
-	parts := strings.Split(link, "/")
-	if len(parts) < 2 {
-		return "", fmt.Errorf("invalid link format")
-	}
-
-	msgIDStr := parts[len(parts)-1]
-	msgID, err := strconv.Atoi(msgIDStr)
+	name, channelID, msgID, err := parseLink(link)
 	if err != nil {
-		return "", fmt.Errorf("invalid message ID")
+		return "", err
 	}
 
-	var identifier string
-	if len(parts) >= 2 {
-		identifier = parts[len(parts)-2]
-	}
-
-	ctx, cancel := context.WithTimeout(u.Context, 10*time.Minute)
+	lookupCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	var inputPeer tg.InputPeerClass
 	var peer peers.Peer
-
-	if isPrivate {
-		p, resolveErr := u.Manager.Resolve(ctx, identifier)
-		if resolveErr != nil {
-			return "", fmt.Errorf("could not resolve private channel: %v (make sure userbot has joined)", resolveErr)
-		}
-		peer = p
+	if channelID != 0 {
+		peer, err = u.Manager.ResolveChannelID(lookupCtx, channelID)
 	} else {
-		p, resolveErr := u.Manager.Resolve(ctx, "@"+identifier)
-		if resolveErr != nil {
-			return "", fmt.Errorf("resolve username failed: %v", resolveErr)
-		}
-		peer = p
+		peer, err = u.Manager.Resolve(lookupCtx, "@"+name)
+	}
+	if err != nil {
+		return "", fmt.Errorf("could not open the channel (has the userbot joined it?): %w", err)
 	}
 
-	inputPeer = peer.InputPeer()
-
-	msgs, err := getChannelMessage(ctx, u.Client.API(), inputPeer, msgID)
+	msgs, err := getChannelMessage(lookupCtx, u.Client.API(), peer.InputPeer(), msgID)
 	if err != nil {
 		return "", err
 	}
@@ -244,15 +257,13 @@ func (u *UserBot) DownloadFile(link string, outputDir string, onProgress func(do
 		return "", err
 	}
 
-	dlCtx := context.Background()
-
 	pw := &ProgressWriter{
 		w:          f,
 		onProgress: onProgress,
 		total:      totalSize,
 	}
 
-	if _, err := dl.Download(u.Client.API(), location).Stream(dlCtx, pw); err != nil {
+	if _, err := dl.Download(u.Client.API(), location).Stream(ctx, pw); err != nil {
 		return "", fmt.Errorf("download failed: %v", err)
 	}
 

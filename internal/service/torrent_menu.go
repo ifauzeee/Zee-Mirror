@@ -47,6 +47,7 @@ func (s *BotService) CreateTorrentSession(url, name string, zip, unzip bool, pas
 	defer s.TaskManager.Mu.Unlock()
 
 	s.TaskManager.TorrentSessions[sessionID] = &TorrentSession{
+		CreatedAt:     time.Now(),
 		URL:           url,
 		FileName:      name,
 		Zip:           zip,
@@ -62,14 +63,15 @@ func (s *BotService) CreateTorrentSession(url, name string, zip, unzip bool, pas
 
 	go s.FetchTorrentMetadataBackground(sessionID)
 
-	go func() {
-		time.Sleep(1 * time.Hour)
-		s.TaskManager.Mu.Lock()
-		delete(s.TaskManager.TorrentSessions, sessionID)
-		s.TaskManager.Mu.Unlock()
-	}()
-
 	return sessionID
+}
+
+func torrentTask(session *TorrentSession, url, fileName string, messageID int) NewTask {
+	return NewTask{
+		Type: TypeTorrent, URL: url, FileName: fileName,
+		Zip: session.Zip, Unzip: session.Unzip, Password: session.Password,
+		ChatID: session.ChatID, MessageID: messageID, ReplyID: session.ReplyID, UserID: session.UserID,
+	}
 }
 
 func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQuery, parts []string) {
@@ -111,7 +113,7 @@ func (s *BotService) HandleTorrentSelectionCallback(callback *tgbotapi.CallbackQ
 			}
 		}
 
-		task, err := s.TaskManager.CreateTask(TypeTorrent, session.URL, fileName, session.ChatID, statusMsgID, session.ReplyID, session.UserID, session.Zip, session.Unzip, session.Password, "", 0, "", false)
+		task, err := s.TaskManager.CreateTask(torrentTask(session, session.URL, fileName, statusMsgID))
 		if err != nil {
 			s.HandleCreateTaskError(session.ChatID, statusMsgID, err)
 			return
@@ -312,7 +314,7 @@ func (s *BotService) StartTorrentWithSelectedFiles(sessionID string, selectedFil
 	msg.ParseMode = MarkdownV2
 	sentMsg, _ := s.Send(msg)
 
-	task, err := s.TaskManager.CreateTask(TypeTorrent, url, fileName, session.ChatID, sentMsg.MessageID, session.ReplyID, session.UserID, session.Zip, session.Unzip, session.Password, "", 0, "", false)
+	task, err := s.TaskManager.CreateTask(torrentTask(session, url, fileName, sentMsg.MessageID))
 	if err != nil {
 		s.HandleCreateTaskError(session.ChatID, sentMsg.MessageID, err)
 		return nil

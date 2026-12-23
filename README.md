@@ -81,7 +81,7 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 | 🎵 | **Media Processing** | Extract audio, compress video, burn subtitles, rescale, convert formats |
 | 📂 | **Drive File Manager** | Browse, create, delete, move, search, and share files on Google Drive |
 | 💾 | **Multi Storage** | Switch between multiple configured cloud remotes instantly |
-| 📊 | **Live Progress** | Real-time progress bars with automatic 5-second refresh |
+| 📊 | **Live Progress** | Real-time progress bars that refresh every few seconds |
 | 🔄 | **Task Recovery** | Checkpoint-based auto-recovery for interrupted tasks after restart |
 | 🚫 | **Duplicate Prevention** | Configurable detection to block duplicate URL downloads |
 | 👥 | **User Management** | Roles (owner/admin/user), per-user limits, access expiration |
@@ -123,7 +123,6 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 | [`getsentry/sentry-go`](https://github.com/getsentry/sentry-go) | Error tracking and crash reporting |
 | [`golang-jwt/jwt/v5`](https://github.com/golang-jwt/jwt) | JWT authentication for dashboard API sessions |
 | [`jackc/pgx/v5`](https://github.com/jackc/pgx) | PostgreSQL driver — optional alternative to SQLite |
-| [`redis/go-redis/v9`](https://github.com/redis/go-redis) | Redis client for caching |
 | [`wcharczuk/go-chart/v2`](https://github.com/wcharczuk/go-chart) | Chart image generation for statistics |
 | [`natefinch/lumberjack.v2`](https://github.com/natefinch/lumberjack) | Log file rotation |
 | [`stretchr/testify`](https://github.com/stretchr/testify) | Test assertions and mocking |
@@ -139,12 +138,12 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 | Tool | Version | Purpose |
 |------|---------|---------|
 | [aria2c](https://aria2.github.io) | Latest | Multi-connection download engine for HTTP/HTTPS/FTP/BitTorrent with segmented transfer |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Latest | Video/audio downloader supporting YouTube + 1000 websites |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Pinned in `requirements.txt` | Video/audio downloader supporting YouTube + 1000 websites |
 | [rclone](https://rclone.org) | Latest | Cloud storage transfer and management for 40+ providers |
 | [ffmpeg](https://ffmpeg.org) | Latest | Media processing — video compression, audio extraction, format conversion, subtitle operations |
-| [7zz (7-Zip)](https://7-zip.org) | Latest | High-performance archive compression and extraction (zip, 7z, rar, tar…) |
-| [Local Bot API](https://github.com/aiogram/telegram-bot-api) | Latest | Self-hosted Telegram Bot API server for handling files larger than 2GB |
-| [speedtest-cli](https://github.com/sivel/speedtest-cli) | Latest | Network bandwidth testing |
+| [7zz (7-Zip)](https://7-zip.org) | Latest | High-performance archive compression and extraction (zip, 7z, tar…). It cannot open `.rar` files |
+| [Local Bot API](https://github.com/aiogram/telegram-bot-api) | Pinned in `docker-compose.yml` | Self-hosted Telegram Bot API server for handling files larger than 2GB |
+| [speedtest-cli](https://github.com/sivel/speedtest-cli) | Pinned in `requirements.txt` | Network bandwidth testing |
 | [Python 3](https://python.org) | Alpine | Runtime for yt-dlp and speedtest-cli |
 | [Node.js](https://nodejs.org) | Alpine | JavaScript runtime used by yt-dlp for some extractors |
 
@@ -199,7 +198,6 @@ TELEGRAM_API_HASH=your_api_hash         # From my.telegram.org
 # ─── RECOMMENDED ───────────────────────────────────────
 RCLONE_DEST=gdrive:/Zee-Mirror          # Default upload destination
 WEB_DASHBOARD_TOKEN=your_secure_pass    # Dashboard login password
-WEB_DASHBOARD_URL=http://localhost      # Or https://your-domain behind a reverse proxy
 ```
 
 > 📝 See the [Full Configuration Reference](#%EF%B8%8F-configuration-reference) for all available variables.
@@ -320,7 +318,6 @@ All configuration is managed through environment variables in the `.env` file.
 |----------|---------|-------------|
 | `DASHBOARD_PORT` | `80` | Port of the web dashboard on the server. Only reachable from the server itself, see [Accessing the Dashboard](#accessing-the-dashboard) |
 | `DASHBOARD_PORT_INTERNAL` | `8080` | Port the bot listens on. Docker Compose always uses `8080` |
-| `WEB_DASHBOARD_URL` | `http://localhost` | Public URL of the dashboard. Used for generating links in bot messages |
 | `WEB_DASHBOARD_TOKEN` | (required) | Password for dashboard login. The bot refuses to start if it is empty or the old default `zee-mirror-secret` |
 | `TRUST_PROXY_HEADERS` | `false` | Set `true` only behind a trusted reverse proxy. Then the client IP comes from `X-Forwarded-For` / `X-Real-IP` for rate limiting and audit logs. Left `false`, those headers are ignored so they cannot be forged |
 
@@ -353,6 +350,7 @@ All configuration is managed through environment variables in the `.env` file.
 | `DEFAULT_MAX_DAILY_BANDWIDTH` | `-1` | Maximum download bandwidth per user per day. Accepts human-readable values like `10GB`. `-1` = unlimited |
 | `SMART_AUTO_ORGANIZATION` | `false` | When `true`, auto-organizes uploaded files into categories (Movies, Music, Documents, etc.) |
 | `MAX_RETRIES` | `3` | Number of retry attempts for failed download/upload operations |
+| `MEMORY_LIMIT` | `4g` | Most memory the bot container may use. Only used by Docker Compose |
 
 </details>
 
@@ -383,14 +381,13 @@ Log output is written to both **stdout** and the file `config/zee-mirror.log` si
 </details>
 
 <details>
-<summary><b>🗄️ Database & Cache</b></summary>
+<summary><b>🗄️ Database</b></summary>
 <br>
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DB_DRIVER` | `sqlite` | Database driver: `sqlite` or `postgres` |
 | `DATABASE_URL` | — | PostgreSQL connection string (required when `DB_DRIVER=postgres`) |
-| `REDIS_URL` | — | Redis connection URL for caching. Leave empty to disable |
 | `ENCRYPTION_KEY` | — | 32-byte hex key. Values in `.env` prefixed with `enc:` are AES-decrypted at load (tokens, session strings) |
 | `AUTO_CLEANUP_DAYS` | `30` | Days before old completed tasks are cleaned up |
 
@@ -456,6 +453,9 @@ Both services share a Docker network (`zee-network`) and a named volume (`downlo
 - Log rotation: max 10MB per file, 3 files retained
 - Health check: every 30s against `/api/health`
 - Automatic restart on failure (`unless-stopped`)
+- The bot starts after the Bot API server answers
+- Memory limits: `MEMORY_LIMIT` for the bot (default 4 GB), 1 GB for the Bot API server
+- Files kept by the Bot API server are deleted after one day
 
 </details>
 
@@ -480,6 +480,7 @@ Both services share a Docker network (`zee-network`) and a named volume (`downlo
 | `/speed` | — | Run a full network speed test (download + upload) |
 | `/stats` | — | Open analytics dashboard with global, daily, and per-user stats |
 | `/lang` | `/language` | Switch the bot's interface language |
+| `/schedule <type> <HH:MM> <URL> [name]` | — | Run a task at the next `HH:MM` in the `TZ` time zone. Types: `mirror`, `zip`, `unzip`, `mp3`, `audio`, `video` |
 
 </details>
 
@@ -492,21 +493,23 @@ Both services share a Docker network (`zee-network`) and a named volume (`downlo
 | `/mirror <URL>` | `/m` | Download file from URL → upload to default cloud storage |
 | `/leech <URL>` | `/l` | Download file from URL → send back to Telegram chat |
 | `/viking <URL>` | `/v` | Download file from URL → upload to Viking File storage |
-| `/ytdlp <URL>` | `/y` | Download video via yt-dlp → upload to cloud storage |
+| `/ytdlp <URL>` | `/y`, `/yt` | Download video via yt-dlp → upload to cloud storage |
 | `/ytdlpleech <URL>` | `/yl` | Download video via yt-dlp → send back to Telegram chat |
 | `/torrent <magnet/file>` | `/t` | Download via magnet link or `.torrent` file with file selection UI |
 | `/clone <URL>` | `/cl` | Server-side copy between cloud remotes (no local download) |
 | `/batch <URLs>` | — | Queue multiple URLs for sequential download |
-| `/search <keyword>` | — | Search for torrents by keyword with paginated results |
+| `/search <keyword>` | — | Pick a source, then search torrents by keyword with paginated results |
+| `/searchall <keyword>` | — | Search all torrent sources at once |
 
 **Download Flags** — Append these to any download command:
 
 | Flag | Example | Description |
 |------|---------|-------------|
 | `-z` | `/mirror URL -z` | Compress download to ZIP before uploading |
-| `-uz` | `/mirror URL -uz` | Extract archive after download completes |
-| `-p PASSWORD` | `/mirror URL -z -p secret` | Set password on the ZIP archive |
-| `-name NAME` | `/batch URLs -name "My Batch"` | Assign a custom display name to the task |
+| `-uz` | `/mirror URL -uz` | Extract archive after download completes (not `.rar`) |
+| `-p PASSWORD` | `/mirror URL -z -p secret` | Password for the new ZIP, or for the archive to extract |
+| `-n NAME` | `/mirror -n "My File.zip" URL` | Rename the file |
+| `-name NAME` | `/batch -name My Batch -z` | Name of the batch. Batch options go before the links |
 
 **Telegram File Support:**
 - Reply to any document, video, or audio message with `/mirror` or `/leech` (no URL needed)
@@ -517,8 +520,8 @@ Both services share a Docker network (`zee-network`) and a named volume (`downlo
 To download from sites that require login or are strictly rate-limited (like **Gofile** or age-restricted YouTube videos):
 1. Extract your cookies from your browser using an extension like **Get cookies.txt LOCALLY**.
 2. Save the file as `cookies.txt`.
-3. Send the `cookies.txt` file directly to the bot in Telegram.
-4. The bot will automatically save and use these cookies for subsequent `/mirror`, `/leech`, and `/ytdlp` tasks!
+3. Send `cookies.txt` to the bot from an admin account. Files from other users are ignored.
+4. The bot checks the file, saves it as `config/cookies.txt`, and uses it for later downloads.
 
 </details>
 
@@ -531,9 +534,11 @@ To download from sites that require login or are strictly rate-limited (like **G
 | `/status` | `/st` | List all active tasks with real-time progress bars, speed, and ETA |
 | `/cancel <ID>` | `/c` | Cancel a specific task by its ID. Cleans up partial downloads |
 | `/cancelall` | — | Cancel **all** running tasks at once (owner/admin only) |
+| `/notify <webhook URL>` | — | Send a JSON POST to this URL when one of your tasks finishes or fails. `/notify off` removes it |
 
 **Task Progress Display:**
-- Progress bars update every **5 seconds** automatically
+- Progress bars update every few seconds
+- In a private chat you see your own tasks, in a group the tasks of that group. Admins see all tasks
 - Shows: file name, percentage, speed, downloaded/total size, ETA
 - Inline buttons for cancel and refresh
 
@@ -617,7 +622,7 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 |---------|-------------|
 | `/system` | Detailed system status: CPU usage, RAM (used/total), Disk (used/total), Uptime, OS info |
 | `/health` | Health check across all components: bot, database, aria2, rclone, ffmpeg, disk space |
-| `/logs [lines]` | View the most recent log entries (default: last 50 lines) |
+| `/logs` | Send the current log file (admin only) |
 
 **Monitoring Features:**
 - Resource usage metrics are exported via **Prometheus** at `/metrics`
@@ -636,8 +641,8 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 | `/unauthorize <ID>` | Revoke a user's access (they can no longer use the bot) |
 | `/removeuser <ID>` | Permanently delete a user and all their records from the database |
 | `/setrole <ID> <role>` | Set a user's role. Roles: `admin` (can manage users), `user` (standard access) |
-| `/setlimit <ID> <count>` | Set a user's maximum daily task limit |
-| `/setexpire <ID> <date>` | Set an expiration date for a user's access (format: `YYYY-MM-DD`) |
+| `/setlimit <ID> <tasks> <bandwidth>` | Set a user's daily limits, for example `/setlimit 123 10 20GB`. `-1` = unlimited |
+| `/setexpire <ID> <days>` | End a user's access after this many days. `-1` = never |
 | `/users` | List all registered users with their roles, limits, usage stats, and expiration dates |
 | `/join <link>` | **(Userbot)** Join a private channel or group via invite link |
 | `/setalertchannel [ID]` | Set a Telegram channel to receive system alerts (CPU/RAM/Disk warnings) |
@@ -656,7 +661,7 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 
 ## 🌐 Web Dashboard
 
-> A single static page (`web/index.html`, about 5 KB) served by the Go binary. No framework, no build step.
+> A single static page (`web/index.html`, about 40 KB) served by the Go binary. No framework, no build step.
 
 ### Accessing the Dashboard
 
@@ -681,7 +686,6 @@ your-domain.com {
 
 ```env
 DASHBOARD_PORT=8080
-WEB_DASHBOARD_URL=https://your-domain.com
 TRUST_PROXY_HEADERS=true
 ```
 
@@ -713,7 +717,7 @@ The API listens on port `:8080` inside the container and only covers what the we
 | `POST` | `/api/tasks` | Start a mirror task from a URL (`{"url": "..."}`) |
 | `DELETE` | `/api/tasks?id=` | Cancel a task |
 | `GET` | `/api/stats` | Bot statistics |
-| `GET` | `/api/ws?token=` | WebSocket with live task and system updates |
+| `GET` | `/api/ws` | WebSocket with live task and system updates. Send the token as the first message |
 | `GET` | `/api/health` | Health check, no login |
 | `GET` | `/metrics` | Prometheus metrics. Scrape with `authorization: { credentials: <WEB_DASHBOARD_TOKEN> }` (Bearer) |
 
@@ -747,7 +751,6 @@ Zee-Mirror/
 │
 ├── internal/                          # Internal packages (not importable externally)
 │   ├── api/                           # REST API & WebSocket server for dashboard
-│   ├── cache/                         # Redis caching layer
 │   ├── config/                        # Env loading, validation, encrypted values
 │   ├── crypto/                        # AES encryption helpers (`enc:` prefix)
 │   ├── database/                      # SQLite/Postgres connections & migrations
@@ -772,29 +775,27 @@ Zee-Mirror/
 │
 ├── plugins/                           # Extensible plugin system
 │   ├── registry/                      # Plugin registration & discovery
-│   ├── torrent/                       # Torrent site scrapers/adapters
+│   ├── torrent/                       # aria2 engine for links and torrents
 │   ├── ytdlp/                         # Video extractor extensions
 │   └── drive/ · mega/ · telegram/     # Provider-specific integrations
 │
 ├── web/                               # Lightweight dashboard (one static index.html)
 │
-│
-│
 ├── migrations/                        # Versioned SQL migrations (auto-applied on startup)
-│   ├── 000001…000008_*.up/down.sql    # Schema + quality, rate limits, scheduled tasks,
-│   │                                  # MD5 dedup, audit logs
+│   ├── 00000N_*.up.sql                # Schema changes in order
 │   └── postgres/                      # PostgreSQL variant migration set
 │
 ├── .github/workflows/                 # CI pipelines: ci-cd.yml, docker-publish.yml,
 │                                      # release.yml (+ Dependabot config)
 │
-├── config/                            # Runtime directory (Docker volume): rclone.conf,
-│                                      # zee-mirror.db, zee-mirror.log
+├── config/                            # Runtime directory (mounted): rclone.conf, cookies.txt,
+│                                      # zee-mirror.log, backups/
+├── requirements.txt                   # Versions of yt-dlp and speedtest-cli
 ├── Dockerfile                         # Multi-stage build bundling aria2, yt-dlp, rclone, ffmpeg, 7zz
 ├── docker-compose.yml                 # telegram-bot-api + zee-mirror services
 ├── Taskfile.yml                       # Dev task runner (build/test/lint/security)
 ├── .golangci.yml                      # GolangCI-Lint configuration
-└── go.mod                             # Go module definition (Go 1.26.6)
+└── go.mod                             # Go module definition (Go 1.26.12)
 ```
 
 </details>
@@ -805,7 +806,19 @@ Zee-Mirror/
 
 ## 🗄️ Database Schema
 
-The bot uses **SQLite** by default (`DB_DRIVER=sqlite`, pure-Go driver — no CGO). PostgreSQL is also supported (`DB_DRIVER=postgres` + `DATABASE_URL` via pgx), with a dedicated migration set under `migrations/postgres/`. Migrations run automatically on startup — eight versioned migrations define the schema, adding task quality tracking, per-user rate limits, scheduled tasks, MD5 duplicate detection, and audit logs on top of the base schema. An optional Redis instance (`REDIS_URL`) provides caching.
+The bot uses **SQLite** by default (`DB_DRIVER=sqlite`, pure-Go driver — no CGO). PostgreSQL is also supported (`DB_DRIVER=postgres` + `DATABASE_URL` via pgx), with a dedicated migration set under `migrations/postgres/`. Migrations run automatically on startup. Going back to an older version is done by restoring a backup, not by undoing migrations.
+
+### Backup and restore
+
+With SQLite, the bot writes one copy of the database per day to `config/backups/` and keeps the last 7. Copy that folder to another machine from time to time. With PostgreSQL, use `pg_dump`.
+
+To restore a copy, replace the date with the one you want:
+
+```bash
+docker compose stop zee-mirror
+docker compose run --rm --no-deps zee-mirror sh -c "rm -f /app/data/zee-mirror.db-wal /app/data/zee-mirror.db-shm && cp /app/config/backups/zee-mirror-20260101.db /app/data/zee-mirror.db"
+docker compose up -d
+```
 
 <details>
 <summary><b>View Database Tables</b></summary>
@@ -993,11 +1006,11 @@ Three **GitHub Actions** workflows ensure code quality on every push and PR:
 
 | Workflow | Trigger | What it does |
 |----------|---------|-------------|
-| **CI/CD** (`ci-cd.yml`) | Push & PR to `main` | GolangCI-Lint → `govulncheck` security audit → Tests with `-race` + coverage summary → Docker image build with Buildx cache |
-| **Docker Publish** (`docker-publish.yml`) | Push to `main` | Build and publish Docker image to container registry |
-| **Release** (`release.yml`) | Tag push | Automated release creation and artifact publishing |
+| **CI/CD** (`ci-cd.yml`) | PR to `main`, and before every publish and release | GolangCI-Lint → `govulncheck` security audit → Tests with `-race` + coverage summary |
+| **Docker Publish** (`docker-publish.yml`) | Push & PR to `main`, version tags | Build the Docker image. Outside PRs, publish it after the CI/CD checks pass |
+| **Release** (`release.yml`) | Version tags | After the CI/CD checks pass, publish a Linux archive (binary, migrations, web page) with its checksum |
 
-> 🤖 **Dependabot** is configured for automated Go module (`gomod`) and GitHub Actions dependency update PRs.
+> 🤖 **Dependabot** is configured for update PRs of Go modules, GitHub Actions, the Docker base images, and yt-dlp. Merge the yt-dlp PRs soon: old versions stop working on some sites.
 
 <br>
 
@@ -1063,8 +1076,7 @@ Three **GitHub Actions** workflows ensure code quality on every push and PR:
 <summary><b>🗄️ Database errors on startup</b></summary>
 
 1. SQLite auto-migrates on startup — check logs for migration errors
-2. If the database is corrupted, remove it: `rm config/zee-mirror.db`
-3. Restart the container — a fresh database will be created automatically
+2. If the database is damaged, restore a copy as described in [Backup and restore](#backup-and-restore). Deleting it loses all users, limits, and history
 </details>
 
 <details>
@@ -1088,9 +1100,6 @@ docker exec zee-mirror-bot cat /app/config/zee-mirror.log
 
 # Via Telegram bot
 /logs
-
-# Via web dashboard
-# Navigate to the "Logs" page
 ```
 </details>
 

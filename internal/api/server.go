@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"zee-mirror/internal/router"
 	"zee-mirror/internal/service"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -37,16 +39,26 @@ func (s *Server) SetRouter(r *router.Router) {
 	s.Router = r
 }
 
-func (s *Server) Start() {
+// writeError answers with the same JSON shape for every error.
+func writeError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// Start opens the port and serves in the background.
+func (s *Server) Start() error {
 	trustProxyHeaders = s.Service.Config.TrustProxyHeaders
 	mux := http.NewServeMux()
 
 	auth := s.requireAuth
+	// globalMiddleware already compresses the answer.
+	metricsHandler := promhttp.HandlerFor(prometheus.DefaultGatherer, promhttp.HandlerOpts{DisableCompression: true})
 
 	mux.HandleFunc("/api/stats", auth(s.handleStats))
 	mux.HandleFunc("/api/login", s.handleLogin)
 	mux.HandleFunc("/api/health", s.handleHealth)
-	mux.HandleFunc("/metrics", auth(promhttp.Handler().ServeHTTP))
+	mux.HandleFunc("/metrics", auth(metricsHandler.ServeHTTP))
 	mux.HandleFunc("/api/tasks", auth(s.handleTasks))
 
 	mux.HandleFunc("/api/ws", s.handleWebsocket)
@@ -73,14 +85,14 @@ func (s *Server) Start() {
 	addr := fmt.Sprintf(":%d", s.Port)
 	slog.Info("Web Dashboard API starting", "addr", addr)
 
-	allowedOrigin := s.Service.Config.DashboardURL
-	if allowedOrigin == "" || allowedOrigin == "127.0.0.1" {
-		allowedOrigin = "*"
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
+	if err != nil {
+		return err
 	}
 
 	s.httpServer = &http.Server{
 		Addr:              addr,
-		Handler:           securityHeaders(globalMiddleware(mux, allowedOrigin, s.Service.DB)),
+		Handler:           securityHeaders(globalMiddleware(mux)),
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -99,10 +111,11 @@ func (s *Server) Start() {
 	}()
 
 	go func() {
-		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := s.httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 			slog.Error("API Server failed", "error", err)
 		}
 	}()
+	return nil
 }
 
 func (s *Server) Stop(ctx context.Context) error {
@@ -126,7 +139,7 @@ func (s *Server) broadcastLoop() {
 			continue
 		}
 
-		var taskSnapshots []interface{}
+		taskSnapshots := make([]interface{}, 0, len(tasks))
 		for _, t := range tasks {
 			taskSnapshots = append(taskSnapshots, t.GetSnapshot())
 		}

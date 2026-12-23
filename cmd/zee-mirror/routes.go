@@ -279,25 +279,25 @@ func setupAdminRoutes(r *router.Router) {
 	})
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
-		Name:        service.CmdSystem,
+		Name:        "system",
 		Description: "System info (CPU, RAM, disk)",
 		Category:    "monitor", Emoji: "🖥️",
 		DetailedFn: basic.GetHelpSystem,
 	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleSystem(s, m) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
-		Name:        service.CmdHealth,
+		Name:        "health",
 		Description: "Health check all components",
 		Category:    "monitor", Emoji: "🏥",
 		DetailedFn: basic.GetHelpHealth,
 	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleHealth(s, m) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
-		Name:        service.CmdLogs,
+		Name:        "logs",
 		Description: "View bot logs",
 		Category:    "monitor", Emoji: "📜",
 		DetailedFn: basic.GetHelpLogs,
-	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleLogs(s, m, m.CommandArguments()) })
+	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleLogs(s, m) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name:        "recover",
@@ -330,7 +330,7 @@ func setupFileManagerRoutes(r *router.Router) {
 		args := m.CommandArguments()
 		switch cmd {
 		case "ls", "dir":
-			file.HandleDriveList(s, m, args, 0)
+			file.HandleDriveList(s, m, args)
 		case "mkdir":
 			file.HandleDriveMkdir(s, m, args)
 		case "rm":
@@ -502,7 +502,7 @@ func setupCallbackRoutes(r *router.Router) {
 		if !ensureCallbackMessage(s, cb, "help") {
 			return
 		}
-		basic.HandleHelpCallback(s, cb, "")
+		basic.HandleHelpCallback(s, cb)
 	})
 	r.RegisterCallback("refresh_status", func(s *service.BotService, cb *tgbotapi.CallbackQuery) {
 		if !ensureCallbackMessage(s, cb, "refresh_status") {
@@ -538,18 +538,12 @@ func setupCallbackRoutes(r *router.Router) {
 			download.YTDLPQualityCallbackHandler(s, cb, parts)
 		case "settings":
 			s.HandleSettingsCallback(cb, parts)
-		case "batch":
-			s.HandleBatchCallback(cb, parts)
-		case "confirm":
-			s.HandleConfirmCallback(cb, parts)
 		case "torrent_sel":
 			download.HandleTorrentSelectionCallback(s, cb, parts)
 		}
 	}
 	r.RegisterCallback("ytdlp_q", taskActionHandler)
 	r.RegisterCallback("settings", taskActionHandler)
-	r.RegisterCallback("batch", taskActionHandler)
-	r.RegisterCallback("confirm", taskActionHandler)
 	r.RegisterCallback("torrent_sel", taskActionHandler)
 
 	systemHandler := func(s *service.BotService, cb *tgbotapi.CallbackQuery) {
@@ -560,8 +554,6 @@ func setupCallbackRoutes(r *router.Router) {
 		switch parts[0] {
 		case "stats":
 			basic.HandleStatsCallback(s, cb, parts)
-		case service.CmdSystem:
-			basic.HandleSystemCallback(s, cb, parts)
 		case "storage":
 			storage.HandleStorageCallback(s, cb, parts)
 		case "drive", "dr":
@@ -569,7 +561,6 @@ func setupCallbackRoutes(r *router.Router) {
 		}
 	}
 	r.RegisterCallback("stats", systemHandler)
-	r.RegisterCallback(service.CmdSystem, systemHandler)
 	r.RegisterCallback("storage", systemHandler)
 	r.RegisterCallback("drive", systemHandler)
 	r.RegisterCallback("dr", systemHandler)
@@ -580,21 +571,6 @@ func setupCallbackRoutes(r *router.Router) {
 		}
 		parts := strings.Split(cb.Data, ":")
 		media.HandleMediaMirrorCallback(s, cb, parts)
-	})
-	r.RegisterCallback("media", func(s *service.BotService, cb *tgbotapi.CallbackQuery) {
-		if !ensureCallbackMessage(s, cb, "media") {
-			return
-		}
-		parts := strings.Split(cb.Data, ":")
-		media.HandleMediaMenuCallback(s, cb, parts)
-	})
-
-	r.RegisterCallback("wizard", func(s *service.BotService, cb *tgbotapi.CallbackQuery) {
-		if !ensureCallbackMessage(s, cb, "wizard") {
-			return
-		}
-		parts := strings.Split(cb.Data, ":")
-		download.HandleMirrorWizardCallback(s, cb, parts)
 	})
 }
 

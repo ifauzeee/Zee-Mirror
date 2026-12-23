@@ -12,7 +12,7 @@ func (db *DB) GetByID(ctx context.Context, id int64) (*domain.User, error) {
 	var expiresAt sql.NullTime
 
 	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(username, ''), role, language, max_daily_tasks, max_daily_bandwidth, expires_at, created_at 
+		SELECT COALESCE(username, ''), role, COALESCE(language, 'id'), COALESCE(max_daily_tasks, -1), COALESCE(max_daily_bandwidth, -1), expires_at, created_at 
 		FROM users WHERE id = $1
 	`, id).Scan(&u.Username, &u.Role, &u.Language, &u.MaxDailyTasks, &u.MaxDailyBandwidth, &expiresAt, &u.CreatedAt)
 
@@ -57,22 +57,19 @@ func (db *DB) SetLimits(ctx context.Context, id int64, maxTasks int, maxBandwidt
 	return err
 }
 
+// SetExpiration sets when the access of a user ends. The zero time means never.
 func (db *DB) SetExpiration(ctx context.Context, id int64, expiresAt time.Time) error {
-	_, err := db.ExecContext(ctx, "UPDATE users SET expires_at = $1 WHERE id = $2", expiresAt, id)
+	_, err := db.ExecContext(ctx, "UPDATE users SET expires_at = $1 WHERE id = $2", sql.NullTime{Time: expiresAt, Valid: !expiresAt.IsZero()}, id)
 	return err
 }
 
 func (db *DB) SetLanguage(ctx context.Context, id int64, lang string) error {
-	_, err := db.ExecContext(ctx, `
-		INSERT INTO users (id, language, created_at, role, max_daily_tasks, max_daily_bandwidth)
-		VALUES ($1, $2, $3, 'user', 0, 0)
-		ON CONFLICT(id) DO UPDATE SET language = excluded.language
-	`, id, lang, time.Now())
+	_, err := db.ExecContext(ctx, "UPDATE users SET language = $1 WHERE id = $2", lang, id)
 	return err
 }
 
 func (db *DB) GetAll(ctx context.Context) ([]domain.User, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id, username, role, language, max_daily_tasks, max_daily_bandwidth, expires_at, created_at, COALESCE(api_key, '') FROM users")
+	rows, err := db.QueryContext(ctx, "SELECT id, COALESCE(username, ''), role, COALESCE(language, 'id'), COALESCE(max_daily_tasks, -1), COALESCE(max_daily_bandwidth, -1), expires_at, created_at, COALESCE(api_key, '') FROM users")
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +89,7 @@ func (db *DB) GetAll(ctx context.Context) ([]domain.User, error) {
 		}
 		users = append(users, u)
 	}
-	return users, nil
+	return users, rows.Err()
 }
 
 func (db *DB) GetCount(ctx context.Context) (int, error) {

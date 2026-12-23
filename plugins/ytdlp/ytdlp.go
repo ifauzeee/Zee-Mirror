@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -44,23 +45,19 @@ func (e *Engine) GetFormats(ctx context.Context, url string) (map[int]downloader
 	args := []string{
 		"-j",
 		"--no-playlist",
-		"--no-check-certificate",
 		"--extractor-args", "youtube:player-client=web_creator,android_vr,ios,android",
 		"--socket-timeout", "60",
 		"--add-header", "Accept-Language: en-US,en;q=0.9",
-		"--add-header", "Referer: https://www.youtube.com/",
 		"--js-runtime", "node",
-		"--remote-components", "ejs:github",
 		"--playlist-items", "0",
 	}
 
 	cookiesPath := filepath.Join(e.ConfigDir, "cookies.txt")
 	if _, err := os.Stat(cookiesPath); err == nil {
 		args = append(args, "--cookies", cookiesPath)
-		args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36")
 	}
 
-	args = append(args, url)
+	args = append(args, "--", url)
 	output, err := e.runYTDLP(ctx, args...)
 	if err != nil {
 		slog.Warn("YTDLP analysis first attempt failed, retrying with fallback clients...", "error", err)
@@ -159,11 +156,9 @@ func (e *Engine) GetPlaylistMetadata(ctx context.Context, url string) (*download
 	args := []string{
 		"--flat-playlist",
 		"-J",
-		"--no-check-certificate",
 		"--extractor-args", "youtube:player-client=web_creator,android_vr,ios,android",
 		"--socket-timeout", "60",
 		"--js-runtime", "node",
-		"--remote-components", "ejs:github",
 	}
 
 	cookiesPath := filepath.Join(e.ConfigDir, "cookies.txt")
@@ -214,59 +209,36 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	args := e.buildYTDLPArgs(task, outputDir)
 	cmd := execCommand(ctx, "yt-dlp", append([]string{"--proxy", netguard.ProxyURL()}, args...)...)
 
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("failed to get stdout pipe: %v", err)}
-	}
-
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("failed to get stderr pipe: %v", err)}
-	}
-
-	if err := cmd.Start(); err != nil {
-		return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("yt-dlp failed to start: %v", err)}
-	}
-
-	errorOutput := ""
-	go func() {
-		scanner := bufio.NewScanner(stderr)
+	var warnings, failures []string
+	err := utils.RunPiped(cmd, func(r io.Reader) { e.parseProgress(r, onProgress) }, func(r io.Reader) {
+		scanner := bufio.NewScanner(r)
 		for scanner.Scan() {
 			line := scanner.Text()
-			if strings.Contains(line, "ERROR:") || strings.Contains(line, "WARNING:") {
-				errorOutput += line + "\n"
-			}
-			if strings.Contains(line, "ERROR:") {
+			switch {
+			case strings.Contains(line, "ERROR:"):
+				failures = append(failures, line)
 				onProgress(downloader.ProgressUpdate{Error: line})
+			case strings.Contains(line, "WARNING:"):
+				warnings = append(warnings, line)
 			}
 		}
-	}()
-
-	go e.parseProgress(stdout, onProgress)
-
-	if err := cmd.Wait(); err != nil {
+	})
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if errorOutput != "" {
-			lines := strings.Split(errorOutput, "\n")
-			var errors []string
-			for _, l := range lines {
-				if strings.Contains(l, "ERROR:") {
-					errors = append(errors, l)
-				}
-			}
-			if len(errors) > 0 {
-				return &domain.ExternalError{Tool: "yt-dlp", Err: fmt.Errorf("%s", strings.Join(errors, "\n"))}
-			}
-			return &domain.ExternalError{Tool: "yt-dlp", Err: fmt.Errorf("%s", errorOutput)}
+		if len(failures) == 0 {
+			failures = warnings
+		}
+		if len(failures) > 0 {
+			err = fmt.Errorf("%s", strings.Join(failures, "\n"))
 		}
 		return &domain.ExternalError{Tool: "yt-dlp", Err: err}
 	}
 
 	if task.Hardsub && task.SubtitleLangs != "" {
 		onProgress(downloader.ProgressUpdate{Message: "Burning subtitles..."})
-		if err := e.burnSubtitles(ctx, outputDir); err != nil {
+		if err := e.burnSubtitles(ctx, outputDir, task.SubtitleLangs); err != nil {
 			slog.Error("Failed to burn subtitles", "error", err)
 
 			onProgress(downloader.ProgressUpdate{Error: "Hardsub failed: " + err.Error()})
@@ -278,71 +250,86 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	return nil
 }
 
-func (e *Engine) burnSubtitles(ctx context.Context, dir string) error {
+// burnSubtitles draws one subtitle into the picture: the first of langs that was downloaded.
+func (e *Engine) burnSubtitles(ctx context.Context, dir, langs string) error {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 
-	var videoFile, subFile string
+	var videoFile string
+	var subFiles []string
 	for _, f := range files {
 		if f.IsDir() {
 			continue
 		}
-		name := f.Name()
-		ext := strings.ToLower(filepath.Ext(name))
-		switch ext {
+		path := filepath.Join(dir, f.Name())
+		switch strings.ToLower(filepath.Ext(f.Name())) {
 		case ".mp4", ".mkv", ".webm":
-			videoFile = filepath.Join(dir, name)
+			videoFile = path
 		case ".srt", ".vtt", ".ass":
-			subFile = filepath.Join(dir, name)
+			subFiles = append(subFiles, path)
 		}
 	}
-
-	if videoFile == "" || subFile == "" {
+	if videoFile == "" || len(subFiles) == 0 {
 		return fmt.Errorf("video or subtitle file not found for burning")
 	}
 
-	outputFile := strings.TrimSuffix(videoFile, filepath.Ext(videoFile)) + "_hardsub.mp4"
-
-	escapedSubFile := strings.ReplaceAll(subFile, "\\", "/")
-	escapedSubFile = strings.ReplaceAll(escapedSubFile, ":", "\\:")
-
-	args := []string{
-		"-i", videoFile,
-		"-vf", fmt.Sprintf("subtitles='%s'", escapedSubFile),
-		"-c:a", "copy",
-		"-y",
-		outputFile,
+	chosen := subFiles[0]
+pick:
+	for lang := range strings.SplitSeq(langs, ",") {
+		for _, sub := range subFiles {
+			if strings.HasSuffix(strings.TrimSuffix(sub, filepath.Ext(sub)), "."+strings.TrimSpace(lang)) {
+				chosen = sub
+				break pick
+			}
+		}
 	}
 
-	cmd := execCommand(ctx, "ffmpeg", args...)
+	// A plain name: quotes and other signs in the title would break the ffmpeg filter.
+	subFile := filepath.Join(dir, "sub"+strings.ToLower(filepath.Ext(chosen)))
+	if err := os.Rename(chosen, subFile); err != nil {
+		return err
+	}
+	outputFile := filepath.Join(dir, "hardsub.tmp.mp4")
+	filterPath := strings.ReplaceAll(filepath.ToSlash(subFile), ":", "\\:")
+
+	cmd := execCommand(ctx, "ffmpeg",
+		"-i", videoFile,
+		"-vf", fmt.Sprintf("subtitles='%s'", filterPath),
+		"-c:a", "aac", // the audio of a webm file does not belong in an mp4
+		"-y",
+		outputFile,
+	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.Remove(outputFile)
 		return fmt.Errorf("ffmpeg failed: %v, output: %s", err, string(out))
 	}
 
-	_ = os.Remove(videoFile)
-	_ = os.Remove(subFile)
-	return os.Rename(outputFile, videoFile)
+	for _, f := range append(subFiles, subFile, videoFile) {
+		_ = os.Remove(f)
+	}
+	return os.Rename(outputFile, strings.TrimSuffix(videoFile, filepath.Ext(videoFile))+".mp4")
 }
 
 func (e *Engine) buildYTDLPArgs(task *domain.Task, outputDir string) []string {
 	outputTemplate := "%(title)s.%(ext)s"
 	if task.FileName != "" && task.FileName != "video" && task.FileName != "unknown_file" && task.FileName != "watch" {
-		ext := filepath.Ext(task.FileName)
+		// yt-dlp reads "%" as the start of a field.
+		name := strings.ReplaceAll(task.FileName, "%", "%%")
+		ext := filepath.Ext(name)
 		if ext != "" {
 			lowerExt := strings.ToLower(ext)
 			switch {
 			case lowerExt == ".m3u8":
-				outputTemplate = strings.TrimSuffix(task.FileName, ext) + ".mp4"
+				outputTemplate = strings.TrimSuffix(name, ext) + ".mp4"
 			case task.Quality == "audio" && (lowerExt == ".webm" || lowerExt == ".mp4" || lowerExt == ".mkv"):
-				outputTemplate = strings.TrimSuffix(task.FileName, ext) + ".%(ext)s"
+				outputTemplate = strings.TrimSuffix(name, ext) + ".%(ext)s"
 			default:
-				outputTemplate = task.FileName
+				outputTemplate = name
 			}
 		} else {
-			outputTemplate = task.FileName + ".%(ext)s"
+			outputTemplate = name + ".%(ext)s"
 		}
 	}
 
@@ -350,16 +337,13 @@ func (e *Engine) buildYTDLPArgs(task *domain.Task, outputDir string) []string {
 		"-o", filepath.Join(outputDir, outputTemplate),
 		"--newline", "--no-playlist",
 		"--continue",
-		"--no-check-certificate",
 		"--ignore-errors",
 		"--extractor-args", "youtube:player-client=web_creator,android_vr,ios,android",
 		"--socket-timeout", "120",
 		"--concurrent-fragments", "16",
 		"--buffer-size", "1M",
 		"--add-header", "Accept-Language: en-US,en;q=0.9",
-		"--add-header", "Referer: https://www.youtube.com/",
 		"--js-runtime", "node",
-		"--remote-components", "ejs:github",
 		"--no-cache-dir",
 	}
 
@@ -379,7 +363,6 @@ func (e *Engine) buildYTDLPArgs(task *domain.Task, outputDir string) []string {
 	cookiesPath := filepath.Join(e.ConfigDir, "cookies.txt")
 	if _, err := os.Stat(cookiesPath); err == nil {
 		args = append(args, "--cookies", cookiesPath)
-		args = append(args, "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36")
 	}
 
 	if task.Quality != "" {
@@ -392,20 +375,11 @@ func (e *Engine) buildYTDLPArgs(task *domain.Task, outputDir string) []string {
 		}
 	}
 
-	args = append(args, task.URL)
+	args = append(args, "--", task.URL)
 	return args
 }
 
-func (e *Engine) parseProgress(stdout interface{}, onProgress func(downloader.ProgressUpdate)) {
-	reader, ok := stdout.(interface {
-		Close() error
-		Read(p []byte) (n int, err error)
-	})
-	if !ok {
-		return
-	}
-	defer func() { _ = reader.Close() }()
-
+func (e *Engine) parseProgress(reader io.Reader, onProgress func(downloader.ProgressUpdate)) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Split(utils.ScanLinesWithCR)
 	for scanner.Scan() {

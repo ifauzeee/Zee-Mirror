@@ -27,16 +27,10 @@ func TestCreateTask_Success(t *testing.T) {
 		DB:          mockRepo,
 	}
 
-	task, err := tm.CreateTask(
-		service.TypeMirror,
-		"http://example.com/file.zip",
-		"file.zip",
-		12345,
-		1,
-		0,
-		123,
-		false, false, "", "", 0, "", false,
-	)
+	task, err := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: "http://example.com/file.zip", FileName: "file.zip",
+		ChatID: 12345, MessageID: 1, UserID: 123,
+	})
 
 	assert.NoError(t, err)
 	assert.NotNil(t, task)
@@ -69,14 +63,10 @@ func TestCreateTask_RateLimit(t *testing.T) {
 		DB:          mockRepo,
 	}
 
-	task, err := tm.CreateTask(
-		service.TypeMirror,
-		"http://example.com/file.zip",
-		"file.zip",
-		12345, 1, 0,
-		456,
-		false, false, "", "", 0, "", false,
-	)
+	task, err := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: "http://example.com/file.zip", FileName: "file.zip",
+		ChatID: 12345, MessageID: 1, UserID: 456,
+	})
 
 	assert.Error(t, err)
 	assert.Nil(t, task)
@@ -102,11 +92,10 @@ func TestCreateTask_Duplicate(t *testing.T) {
 
 	url := "http://example.com/duplicate.zip"
 
-	task1, err1 := tm.CreateTask(
-		service.TypeMirror, url, "duplicate.zip",
-		12345, 1, 0, 789,
-		false, false, "", "", 0, "", false,
-	)
+	task1, err1 := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: url, FileName: "duplicate.zip",
+		ChatID: 12345, MessageID: 1, UserID: 789,
+	})
 	assert.NoError(t, err1)
 
 	task1.Status = service.StatusDownloading
@@ -114,11 +103,10 @@ func TestCreateTask_Duplicate(t *testing.T) {
 	t.Logf("Task1 Finished? %v", task1.Status == service.StatusCompleted || task1.Status == service.StatusFailed || task1.Status == service.StatusCancelled)
 	t.Logf("Tasks in map: %d", len(tm.Tasks))
 
-	task2, err2 := tm.CreateTask(
-		service.TypeMirror, url, "duplicate.zip",
-		12345, 2, 0, 789,
-		false, false, "", "", 0, "", false,
-	)
+	task2, err2 := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: url, FileName: "duplicate.zip",
+		ChatID: 12345, MessageID: 2, UserID: 789,
+	})
 
 	assert.Error(t, err2)
 	assert.Nil(t, task2)

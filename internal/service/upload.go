@@ -53,7 +53,7 @@ func (s *BotService) UploadToTelegram(task *Task) error {
 	}
 
 	if info.Size() > domain.MaxTelegramUploadSize {
-		return fmt.Errorf("%w: file too large for telegram (max 2GB)", domain.ErrInvalidInput)
+		return fmt.Errorf("%w: file too large for telegram (max 2000 MB)", domain.ErrInvalidInput)
 	}
 
 	var msg tgbotapi.Chattable

@@ -7,6 +7,7 @@ import (
 	"html"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ var lastStatusText = make(map[int64]string)
 var sendMsgMu sync.Mutex
 
 func (s *BotService) HandleStatus(message *tgbotapi.Message) {
+	s.chatUser.Store(message.Chat.ID, message.From.ID)
 	s.UpdateSharedDashboard(message.Chat.ID, true)
 }
 
@@ -29,71 +31,103 @@ func (s *BotService) UpdateSharedDashboard(chatID int64, forceNew bool) {
 	s.UpdateSharedDashboardNonBlocking(chatID, forceNew, false)
 }
 
+// visibleTasks returns what this chat may see: admins see everything in their private chat, other users
+// their own tasks, and a group the tasks that were started in it.
+func (s *BotService) visibleTasks(chatID int64) (tasks []*Task, batches []*BatchTask) {
+	all := chatID > 0 && s.IsAdmin(chatID)
+	visible := func(taskChat, taskUser int64) bool {
+		if chatID > 0 {
+			return all || taskUser == chatID
+		}
+		return taskChat == chatID
+	}
+
+	for _, t := range s.TaskManager.GetActiveTasks() {
+		if visible(t.ChatID, t.UserID) {
+			tasks = append(tasks, t)
+		}
+	}
+	s.BatchManager.Mu.RLock()
+	defer s.BatchManager.Mu.RUnlock()
+	for _, b := range s.BatchManager.Batches {
+		b.Mu.RLock()
+		active := !isTerminalStatus(b.Status)
+		b.Mu.RUnlock()
+		if active && visible(b.ChatID, b.UserID) {
+			batches = append(batches, b)
+		}
+	}
+	return tasks, batches
+}
+
+// dashboardLanguage is the language of the user, or in a group of the last user who opened the status.
+func (s *BotService) dashboardLanguage(chatID int64, tasks []*Task) string {
+	if user, ok := s.chatUser.Load(chatID); ok {
+		return s.GetUserLanguage(user.(int64))
+	}
+	if chatID < 0 && len(tasks) > 0 {
+		return s.GetUserLanguage(tasks[len(tasks)-1].UserID)
+	}
+	return s.GetUserLanguage(chatID)
+}
+
+func dashboardKey(chatID int64) string {
+	return fmt.Sprintf("dashboard_msg_%d", chatID)
+}
+
+// lastDashboard returns the ID of the current status message in the chat, or 0.
+func (s *BotService) lastDashboard(chatID int64) int {
+	s.TaskManager.Mu.RLock()
+	id := s.TaskManager.LastStatusMsg[chatID]
+	s.TaskManager.Mu.RUnlock()
+	if id != 0 {
+		return id
+	}
+	if val, err := s.SettingsRepo.Get(context.Background(), dashboardKey(chatID)); err == nil {
+		id, _ = strconv.Atoi(val)
+	}
+	return id
+}
+
+func (s *BotService) removeDashboard(chatID int64) {
+	id := s.lastDashboard(chatID)
+	if id == 0 {
+		return
+	}
+	tm := s.TaskManager
+	tm.Mu.Lock()
+	delete(tm.LastStatusMsg, chatID)
+	delete(tm.LastDashUpdateAt, chatID)
+	delete(tm.LastDashProgressSum, chatID)
+	tm.Mu.Unlock()
+	sendMsgMu.Lock()
+	delete(lastStatusText, chatID)
+	sendMsgMu.Unlock()
+
+	_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, id))
+	_ = s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), "")
+}
+
 func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew bool, nonBlocking bool) {
 	if chatID == 0 { // task created from the web dashboard/API: no Telegram chat to update
 		return
 	}
+	tm := s.TaskManager
 	if nonBlocking {
-		if !s.TaskManager.StatusMu.TryLock() {
+		if !tm.StatusMu.TryLock() {
 			return
 		}
 	} else {
-		s.TaskManager.StatusMu.Lock()
+		tm.StatusMu.Lock()
 	}
 
-	tm := s.TaskManager
-	tm.Mu.RLock()
-	page := tm.StatusPages[chatID]
-	tm.Mu.RUnlock()
-
-	tasks := tm.GetActiveTasks()
-
-	bm := s.BatchManager
-	bm.Mu.RLock()
-	var batches []*BatchTask
-	for _, b := range bm.Batches {
-		b.Mu.RLock()
-		active := !isTerminalStatus(b.Status)
-		b.Mu.RUnlock()
-		if active {
-			batches = append(batches, b)
-		}
-	}
-	bm.Mu.RUnlock()
-
+	tasks, batches := s.visibleTasks(chatID)
 	totalTasks := len(tasks) + len(batches)
 	if totalTasks == 0 {
-		tm.Mu.Lock()
-		lastMsgID, exists := tm.LastStatusMsg[chatID]
-
-		if !exists {
-			key := fmt.Sprintf("dashboard_msg_%d", chatID)
-			if val, err := s.SettingsRepo.Get(context.Background(), key); err == nil && val != "" {
-				var storedID int
-				if n, _ := fmt.Sscanf(val, "%d", &storedID); n > 0 && storedID != 0 {
-					lastMsgID = storedID
-					exists = true
-				}
-			}
-		}
-
-		if exists {
-			_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, lastMsgID))
-			delete(tm.LastStatusMsg, chatID)
-			delete(tm.LastDashUpdateAt, chatID)
-			delete(tm.LastDashProgressSum, chatID)
-			_ = s.SettingsRepo.Set(context.Background(), fmt.Sprintf("dashboard_msg_%d", chatID), "")
-		}
-		tm.Mu.Unlock()
-		s.TaskManager.StatusMu.Unlock()
-
-		sendMsgMu.Lock()
-		delete(lastStatusText, chatID)
-		sendMsgMu.Unlock()
-
+		tm.StatusMu.Unlock()
+		s.removeDashboard(chatID)
 		if forceNew {
-			lang := s.GetUserLanguage(chatID)
-			msg := tgbotapi.NewMessage(chatID, i18n.T(lang, "no_active_tasks"))
+			msg := tgbotapi.NewMessage(chatID, i18n.T(s.dashboardLanguage(chatID, nil), "no_active_tasks"))
 			msg.ParseMode = MarkdownV2
 			sentMsg, err := s.Send(msg)
 			if err != nil {
@@ -116,39 +150,42 @@ func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew boo
 		b.Mu.RUnlock()
 	}
 
+	totalPages := calculateTotalPages(totalTasks)
+	now := time.Now()
 	tm.Mu.Lock()
 	lastUpdateAt := tm.LastDashUpdateAt[chatID]
 	lastProgressSum := tm.LastDashProgressSum[chatID]
 	lastCount := tm.LastTasksCount[chatID]
 
-	shouldUpdate := forceNew ||
-		totalTasks != lastCount ||
-		time.Since(lastUpdateAt) >= 3*time.Second ||
+	// lastUpdateAt is in the future while Telegram asks the bot to wait.
+	shouldUpdate := forceNew || !now.Before(lastUpdateAt) && (totalTasks != lastCount ||
+		now.Sub(lastUpdateAt) >= 3*time.Second ||
 		(currentProgressSum-lastProgressSum) >= 5.0 ||
-		(lastProgressSum-currentProgressSum) >= 5.0
+		(lastProgressSum-currentProgressSum) >= 5.0)
 
 	if !shouldUpdate {
 		tm.Mu.Unlock()
-		s.TaskManager.StatusMu.Unlock()
+		tm.StatusMu.Unlock()
 		return
 	}
 
-	tm.LastDashUpdateAt[chatID] = time.Now()
+	page := max(0, min(tm.StatusPages[chatID], totalPages-1))
+	tm.StatusPages[chatID] = page
+	tm.LastDashUpdateAt[chatID] = now
 	tm.LastDashProgressSum[chatID] = currentProgressSum
 	tm.LastTasksCount[chatID] = totalTasks
 	tm.Mu.Unlock()
 
-	lang := s.GetUserLanguage(chatID)
-	text := s.buildStatusDashboardText(lang, tasks, batches, page)
-	totalPages := (totalTasks + 4) / 5
+	text := s.buildStatusDashboardText(s.dashboardLanguage(chatID, tasks), tasks, batches, page)
 	keyboard := buildNavigationKeyboard(page, totalPages)
 
-	s.TaskManager.StatusMu.Unlock()
+	tm.StatusMu.Unlock()
 
 	s.sendStatusMessage(chatID, text, keyboard, forceNew)
 }
 
 func (s *BotService) HandleRefreshStatusCallback(callback *tgbotapi.CallbackQuery) {
+	s.chatUser.Store(callback.Message.Chat.ID, callback.From.ID)
 	s.UpdateSharedDashboard(callback.Message.Chat.ID, false)
 	lang := s.GetUserLanguage(callback.From.ID)
 	callbackConfig := tgbotapi.NewCallback(callback.ID, i18n.T(lang, "dashboard_refreshed"))
@@ -190,14 +227,7 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 
 	totalTasks := len(allTasks)
 	start := page * 5
-	end := start + 5
-	if end > totalTasks {
-		end = totalTasks
-	}
-
-	if start >= totalTasks {
-		return GetErrorMessage("PAGING ERROR", i18n.T(lang, "paging_error"))
-	}
+	end := min(start+5, totalTasks)
 
 	visibleItems := allTasks[start:end]
 	var visibleTasksCount, visibleBatchesCount int
@@ -254,37 +284,31 @@ func buildNavigationKeyboard(page, totalPages int) tgbotapi.InlineKeyboardMarkup
 	return tgbotapi.NewInlineKeyboardMarkup(row)
 }
 
+// messageGone reports whether the message can never be edited again, so a new one is needed.
+func messageGone(err error) bool {
+	return strings.Contains(err.Error(), "message to edit not found") ||
+		strings.Contains(err.Error(), "message can't be edited") ||
+		strings.Contains(err.Error(), "MESSAGE_ID_INVALID")
+}
+
 func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbotapi.InlineKeyboardMarkup, forceNew bool) {
 	sendMsgMu.Lock()
 	defer sendMsgMu.Unlock()
 
-	s.TaskManager.Mu.RLock()
-	lastMsgID, exists := s.TaskManager.LastStatusMsg[chatID]
-	s.TaskManager.Mu.RUnlock()
-
-	if !exists {
-		key := fmt.Sprintf("dashboard_msg_%d", chatID)
-		if val, err := s.SettingsRepo.Get(context.Background(), key); err == nil && val != "" {
-			var storedID int
-			if n, _ := fmt.Sscanf(val, "%d", &storedID); n > 0 && storedID != 0 {
-				lastMsgID = storedID
-				exists = true
-				s.TaskManager.Mu.Lock()
-				s.TaskManager.LastStatusMsg[chatID] = storedID
-				s.TaskManager.Mu.Unlock()
-			}
-		}
-	}
-
+	lastMsgID := s.lastDashboard(chatID)
 	lastText, textExists := lastStatusText[chatID]
 
-	if exists && forceNew {
+	if lastMsgID != 0 && forceNew {
 		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, lastMsgID))
-		exists = false
+		lastMsgID = 0
 		delete(lastStatusText, chatID)
 	}
 
-	if exists && !forceNew {
+	if lastMsgID != 0 {
+		// Known again after a restart, so that the regular refresh includes this chat.
+		s.TaskManager.Mu.Lock()
+		s.TaskManager.LastStatusMsg[chatID] = lastMsgID
+		s.TaskManager.Mu.Unlock()
 		if textExists && lastText == text {
 			return
 		}
@@ -302,7 +326,16 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 			lastStatusText[chatID] = text
 			return
 		}
-		slog.Warn("Failed to edit status message, falling back to new message", "error", sendErr, "chatID", chatID)
+		var tgErr *tgbotapi.Error
+		if errors.As(sendErr, &tgErr) && tgErr.RetryAfter > 0 {
+			s.TaskManager.Mu.Lock()
+			s.TaskManager.LastDashUpdateAt[chatID] = time.Now().Add(time.Duration(tgErr.RetryAfter) * time.Second)
+			s.TaskManager.Mu.Unlock()
+		}
+		if !messageGone(sendErr) {
+			slog.Warn("Failed to edit status message", "error", sendErr, "chatID", chatID)
+			return
+		}
 	}
 
 	msg := tgbotapi.NewMessage(chatID, text)
@@ -322,8 +355,7 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 	s.TaskManager.Mu.Unlock()
 	lastStatusText[chatID] = text
 
-	key := fmt.Sprintf("dashboard_msg_%d", chatID)
-	_ = s.SettingsRepo.Set(context.Background(), key, fmt.Sprintf("%d", sentMsg.MessageID))
+	_ = s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), fmt.Sprintf("%d", sentMsg.MessageID))
 }
 
 func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {

@@ -16,7 +16,7 @@ import (
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
@@ -24,7 +24,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		secretHeader := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
 		if subtle.ConstantTimeCompare([]byte(secretHeader), []byte(s.Service.Config.WebhookSecret)) != 1 {
 			slog.Warn("Webhook request with invalid secret token", "remote", r.RemoteAddr)
-			http.Error(w, "Forbidden", http.StatusForbidden)
+			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}
 	}
@@ -32,7 +32,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		slog.Error("Failed to read webhook body", "error", err)
-		http.Error(w, "Bad Request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "bad request")
 		return
 	}
 	defer r.Body.Close()
@@ -40,7 +40,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	var update tgbotapi.Update
 	if err := json.Unmarshal(body, &update); err != nil {
 		slog.Error("Failed to unmarshal webhook update", "error", err)
-		http.Error(w, "Bad Request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "bad request")
 		return
 	}
 
@@ -66,8 +66,6 @@ func (s *Server) processWebhookUpdate(update tgbotapi.Update) {
 		if !s.Service.IsAuthorized(update.Message.From.ID) && !isStart {
 			slog.Warn("Unauthorized access attempt (webhook)",
 				"userID", update.Message.From.ID,
-				"username", update.Message.From.UserName,
-				"text", update.Message.Text,
 			)
 
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID,
@@ -86,8 +84,6 @@ func (s *Server) processWebhookUpdate(update tgbotapi.Update) {
 		if !s.Service.IsAuthorized(update.CallbackQuery.From.ID) && !isHelp {
 			slog.Warn("Unauthorized callback attempt (webhook)",
 				"userID", update.CallbackQuery.From.ID,
-				"username", update.CallbackQuery.From.UserName,
-				"data", data,
 			)
 
 			cb := tgbotapi.NewCallback(update.CallbackQuery.ID, "🚫 Access Denied")

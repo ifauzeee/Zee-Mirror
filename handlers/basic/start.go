@@ -8,10 +8,7 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-const (
-	ActionBack = "back"
-	CmdClose   = "close"
-)
+const CmdClose = "close"
 
 func StartHandler(s *service.BotService, message *tgbotapi.Message) {
 	userName := message.From.FirstName

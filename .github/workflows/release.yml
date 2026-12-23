@@ -6,7 +6,11 @@ on:
       - 'v*'
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci-cd.yml
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,13 +26,21 @@ jobs:
 
       - name: Build Binary
         run: |
-          mkdir -p dist
-          go build -v -o dist/zee-mirror ./cmd/zee-mirror
+          # The binary reads the migrations and dist folders next to it.
+          DIR="zee-mirror-${GITHUB_REF_NAME}-linux-amd64"
+          mkdir -p "$DIR/dist"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o "$DIR/zee-mirror" ./cmd/zee-mirror
+          cp -r web/. "$DIR/dist/"
+          cp -r migrations .env.example LICENSE "$DIR/"
+          tar -czf "$DIR.tar.gz" "$DIR"
+          sha256sum "$DIR.tar.gz" > checksums.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/zee-mirror
+          files: |
+            zee-mirror-*.tar.gz
+            checksums.txt
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

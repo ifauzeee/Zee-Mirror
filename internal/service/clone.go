@@ -47,7 +47,10 @@ func (s *BotService) HandleClone(message *tgbotapi.Message, args string) {
 		fileName = "cloning..."
 	}
 
-	task, err := s.TaskManager.CreateTask(TypeClone, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, false, false, "", "", 0, "", false)
+	task, err := s.TaskManager.CreateTask(NewTask{
+		Type: TypeClone, URL: url, FileName: fileName,
+		ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
+	})
 	if err != nil {
 		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 		return
@@ -155,7 +158,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 		}
 	}
 
-	s.RcloneUploader.GenerateRcloneLink(ctx, &task.Task, configPath, isDir)
+	s.RcloneUploader.GenerateRcloneLink(ctx, &task.Task)
 	task.SetStatus(StatusCompleted)
 	s.updateTaskStatus(task)
 }
@@ -172,9 +175,9 @@ func (s *BotService) buildRcloneCloneArgs(remoteName, driveID, rawDest, name, co
 			src,
 			dest,
 			"--config", configPath,
-			"--progress",
 			"--stats", "1s",
 			"--stats-one-line",
+			"--stats-log-level", "ERROR",
 			"--transfers", s.Config.RcloneTransfers,
 			"--checkers", s.Config.RcloneCheckers,
 			"--drive-chunk-size", s.Config.RcloneDriveChunkSize,
