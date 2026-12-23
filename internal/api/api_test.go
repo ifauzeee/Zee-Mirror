@@ -25,6 +25,7 @@ func newTestServer(t *testing.T, token string) *Server {
 	bot, _ := tgbotapi.NewBotAPI("fake:token")
 	mockRepo := new(mocks.MockRepository)
 	mockRepo.On("Get", mock.Anything, mock.Anything).Return("", nil).Maybe()
+	mockRepo.On("GetByID", mock.Anything, mock.Anything).Return(nil, domain.ErrNotFound).Maybe()
 	mockRepo.On("Upsert", mock.Anything, mock.AnythingOfType("domain.User")).Return(nil).Maybe()
 	mockRepo.On("GetActive", mock.Anything).Return([]domain.TaskRecord{}, nil).Maybe()
 
