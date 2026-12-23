@@ -100,7 +100,9 @@ func (s *BotService) processTask(task *Task) {
 		s.executeDownloadEngine(s.TaskManager.YTDLPEngine, task)
 	case TypeClone:
 		s.cloneWithRclone(task)
-	case TypePlaylist: // parent entry only; its items run as their own tasks
+	case TypePlaylist:
+		// Only reached after a restart: the parent has nothing to download, its items run as their own tasks.
+		task.SetStatus(StatusExpired)
 	default:
 		task.SetError(fmt.Sprintf("Unknown task type: %s", task.Type))
 		s.updateTaskStatus(task)

@@ -10,7 +10,7 @@ import (
 
 func (db *DB) GetRecoverable(ctx context.Context) ([]TaskRecord, error) {
 	query := fmt.Sprintf(`
-		SELECT `+allTaskColumns+` FROM tasks 
+		SELECT `+taskColumns+` FROM tasks 
 		WHERE status IN ('downloading', 'uploading', 'queued', 'processing')
 		AND created_at > %s
 	`, db.nowMinusExpr("24 hours"))
@@ -23,16 +23,11 @@ func (db *DB) GetRecoverable(ctx context.Context) ([]TaskRecord, error) {
 
 	var tasks []TaskRecord
 	for rows.Next() {
-		var t TaskRecord
-		err := rows.Scan(
-			&t.ID, &t.GID, &t.Type, &t.Status, &t.URL, &t.FileName, &t.LocalPath, &t.RemotePath, &t.RemoteURL,
-			&t.TotalSize, &t.DownloadedSize, &t.UploadedSize, &t.ChatID, &t.UserID, &t.CreatedAt,
-			&t.CompletedAt, &t.Zip, &t.Unzip, &t.Password, &t.Error, &t.RetryCount, &t.Quality, &t.MD5, &t.NotifyURL,
-		)
+		t, err := scanTask(rows.Scan)
 		if err != nil {
 			continue
 		}
-		tasks = append(tasks, t)
+		tasks = append(tasks, *t)
 	}
 	return tasks, nil
 }

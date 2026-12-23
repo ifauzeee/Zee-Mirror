@@ -39,6 +39,7 @@ const (
 	StatusCompleted   = domain.StatusCompleted
 	StatusFailed      = domain.StatusFailed
 	StatusCancelled   = domain.StatusCancelled
+	StatusExpired     = domain.StatusExpired
 )
 
 type TaskType = domain.TaskType
@@ -164,41 +165,7 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 		activeTasks, err := db.GetActive(ctx)
 		if err == nil {
 			for _, rt := range activeTasks {
-				taskCtx, cancel := context.WithCancel(context.Background())
-				task := &Task{
-					Task: domain.Task{
-						ID:             rt.ID,
-						GID:            rt.GID,
-						Type:           domain.TaskType(rt.Type),
-						Status:         domain.TaskStatus(rt.Status),
-						URL:            rt.URL,
-						FileName:       rt.FileName,
-						LocalPath:      rt.LocalPath,
-						RemotePath:     rt.RemotePath,
-						RemoteURL:      rt.RemoteURL,
-						Dest:           rt.Dest,
-						Dest2:          rt.Dest2,
-						TotalSize:      rt.TotalSize,
-						DownloadedSize: rt.DownloadedSize,
-						UploadedSize:   rt.UploadedSize,
-						ChatID:         rt.ChatID,
-						UserID:         rt.UserID,
-						CreatedAt:      rt.CreatedAt,
-						Zip:            rt.Zip,
-						Unzip:          rt.Unzip,
-						Quality:        rt.Quality,
-						Password:       rt.Password,
-						Error:          rt.Error,
-						Ctx:            taskCtx,
-						CancelFunc:     cancel,
-						RetryCount:     rt.RetryCount,
-						MaxRetries:     cfg.MaxRetries,
-					},
-					DB: db,
-				}
-				if rt.CompletedAt.Valid {
-					task.CompletedAt = rt.CompletedAt.Time
-				}
+				task := taskFromRecord(rt, db, cfg.MaxRetries)
 
 				if tm.CheckpointManager != nil {
 					if cp, err := tm.CheckpointManager.GetCheckpoint(task.ID); err == nil && cp != nil {
@@ -365,7 +332,7 @@ func (tm *TaskManager) isPrivileged(userID int64) bool {
 // isTerminalStatus is the single seam for terminal-state checks shared by
 // Task, BatchTask, and cleanup paths.
 func isTerminalStatus(s TaskStatus) bool {
-	return s == StatusCompleted || s == StatusFailed || s == StatusCancelled
+	return s == StatusCompleted || s == StatusFailed || s == StatusCancelled || s == StatusExpired
 }
 
 func (tm *TaskManager) validateTaskConstraints(url, quality string, userID int64) error {
@@ -374,7 +341,7 @@ func (tm *TaskManager) validateTaskConstraints(url, quality string, userID int64
 		for _, t := range tm.Tasks {
 			var isFinished, sameURL, sameQuality bool
 			t.Read(func() {
-				isFinished = t.Status == StatusCompleted || t.Status == StatusFailed || t.Status == StatusCancelled
+				isFinished = isTerminalStatus(t.Status)
 				sameURL = t.URL == url
 				sameQuality = t.Quality == quality
 			})
@@ -555,9 +522,16 @@ func (t *Task) SaveToDB() error {
 			Unzip:          t.Unzip,
 			// Password is deliberately not persisted: it stayed readable in the DB. A recovered
 			// archive task that needs one fails extraction and must be resent.
-			Error:      t.Error,
-			Quality:    t.Quality,
-			RetryCount: t.RetryCount,
+			Error:          t.Error,
+			Quality:        t.Quality,
+			RetryCount:     t.RetryCount,
+			OrigFileName:   t.OrigFileName,
+			SubtitleLangs:  t.SubtitleLangs,
+			Hardsub:        t.Hardsub,
+			MessageID:      t.MessageID,
+			ReplyMessageID: t.ReplyMessageID,
+			PlaylistIndex:  t.PlaylistIndex,
+			PlaylistCount:  t.PlaylistCount,
 		}
 
 		if !t.CompletedAt.IsZero() {
@@ -599,7 +573,7 @@ func (tm *TaskManager) GetActiveTasks() []*Task {
 
 	var active []*Task
 	for _, task := range tm.Tasks {
-		if task.Status != StatusCompleted && task.Status != StatusFailed && task.Status != StatusCancelled {
+		if !isTerminalStatus(task.Status) {
 			active = append(active, task)
 		}
 	}
@@ -828,7 +802,7 @@ func (t *Task) SetStatus(status TaskStatus) {
 				t.Connections = 16
 			}
 		}
-		if status == StatusCompleted || status == StatusFailed || status == StatusCancelled {
+		if isTerminalStatus(status) {
 			t.CompletedAt = time.Now().UTC()
 			if oldStatus != status {
 				metrics.TasksTotal.WithLabelValues(string(t.Type), string(status)).Inc()
