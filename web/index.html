@@ -7,17 +7,12 @@
   <meta name="theme-color" content="#f7f7f5">
   <title>Zee-Mirror — Dashboard</title>
 
-  <!-- Fonts & Icons -->
+  <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <script src="https://unpkg.com/lucide@latest"></script>
-
-  <!-- Animations -->
-  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@studio-freight/lenis@1.0.42/bundled/lenis.min.js"></script>
 
   <style>
     :root {
@@ -124,7 +119,18 @@
       background: #202c25;
     }
 
-    .brand-icon i {
+    .icon {
+      width: 24px;
+      height: auto;
+      aspect-ratio: 1;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .brand-icon .icon {
       width: 19px;
     }
 
@@ -166,7 +172,7 @@
       font-weight: 700;
     }
 
-    .nav-item i {
+    .nav-item .icon {
       width: 17px;
       height: 17px;
     }
@@ -261,7 +267,7 @@
       background: var(--surface-2);
     }
 
-    .icon-btn i {
+    .icon-btn .icon {
       width: 16px;
     }
 
@@ -357,7 +363,7 @@
       place-items: center;
     }
 
-    .stat-icon i {
+    .stat-icon .icon {
       width: 16px;
     }
 
@@ -466,7 +472,7 @@
       min-width: 0;
     }
 
-    .input-wrap i {
+    .input-wrap .icon {
       position: absolute;
       left: 13px;
       top: 50%;
@@ -523,7 +529,7 @@
       cursor: wait;
     }
 
-    .primary-btn i {
+    .primary-btn .icon {
       width: 16px;
     }
 
@@ -693,7 +699,7 @@
       color: var(--muted);
     }
 
-    .empty-icon i {
+    .empty-icon .icon {
       width: 22px;
     }
 
@@ -935,11 +941,32 @@
 
 <body>
 
+  <!-- Icons: Lucide 1.96.0, Copyright (c) Lucide Icons and Contributors, ISC license, https://lucide.dev/license -->
+  <svg hidden>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><path d="M12 20v2" /><path d="M12 2v2" /><path d="M17 20v2" /><path d="M17 2v2" /><path d="M2 12h2" /><path d="M2 17h2" /><path d="M2 7h2" /><path d="M20 12h2" /><path d="M20 17h2" /><path d="M20 7h2" /><path d="M7 20v2" /><path d="M7 2v2" /><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="8" y="8" width="8" height="8" rx="1" /></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+    <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M21.946 12.013H2.054" /><path d="M6 16h.01" /></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></symbol>
+    <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></symbol>
+    <symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /><path d="m9 15 6-6" /></symbol>
+    <symbol id="i-log-in" viewBox="0 0 24 24"><path d="m10 17 5-5-5-5" /><path d="M15 12H3" /><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></symbol>
+    <symbol id="i-memory-stick" viewBox="0 0 24 24"><path d="M12 12v-2" /><path d="M12 18v-2" /><path d="M16 12v-2" /><path d="M16 18v-2" /><path d="M2 11h1.5" /><path d="M20 18v-2" /><path d="M20.5 11H22" /><path d="M4 18v-2" /><path d="M8 12v-2" /><path d="M8 18v-2" /><rect x="2" y="6" width="20" height="10" rx="2" /></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+  </svg>
+
   <!-- LOGIN -->
   <div class="login-screen" id="login" hidden>
     <div class="login-card">
       <div class="brand">
-        <div class="brand-icon"><i data-lucide="layers"></i></div>
+        <div class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></div>
         <div>
           <div class="brand-name">Zee-Mirror</div>
           <div class="brand-sub">Download management system</div>
@@ -951,12 +978,12 @@
 
       <form id="loginForm">
         <div class="input-wrap">
-          <i data-lucide="key-round"></i>
+          <svg class="icon" aria-hidden="true"><use href="#i-key-round"></use></svg>
           <input class="input" id="key" type="password" placeholder="Dashboard token" autocomplete="current-password"
             required>
         </div>
         <button class="primary-btn" id="loginBtn">
-          <i data-lucide="log-in"></i>
+          <svg class="icon" aria-hidden="true"><use href="#i-log-in"></use></svg>
           Masuk ke Dashboard
         </button>
         <div class="error-text" id="loginError"></div>
@@ -969,7 +996,7 @@
 
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-icon"><i data-lucide="layers"></i></div>
+        <div class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></div>
         <div>
           <div class="brand-name">Zee-Mirror</div>
           <div class="brand-sub">Control Center</div>
@@ -978,15 +1005,15 @@
 
       <div class="nav-label">Workspace</div>
       <div class="nav-item active">
-        <i data-lucide="layout-dashboard"></i>
+        <svg class="icon" aria-hidden="true"><use href="#i-layout-dashboard"></use></svg>
         Overview
       </div>
       <div class="nav-item">
-        <i data-lucide="download"></i>
+        <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
         Mirror Tasks
       </div>
       <div class="nav-item">
-        <i data-lucide="activity"></i>
+        <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
         System Monitor
       </div>
 
@@ -999,7 +1026,7 @@
           <div class="connection-desc" id="connectionText">Connecting...</div>
         </div>
         <div class="nav-item">
-          <i data-lucide="shield-check"></i>
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
           Secure Session
         </div>
       </div>
@@ -1011,7 +1038,7 @@
         <div class="breadcrumb">Workspace / <strong>Overview</strong></div>
         <div class="top-actions">
           <button class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
-            <i data-lucide="moon"></i>
+            <svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg>
           </button>
           <button class="logout-btn" id="logout">Keluar</button>
         </div>
@@ -1031,7 +1058,7 @@
         <div class="stat-card">
           <div class="stat-top">
             Total Statistics
-            <span class="stat-icon"><i data-lucide="database"></i></span>
+            <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"></use></svg></span>
           </div>
           <div class="stat-value" id="statTotal">—</div>
           <div class="stat-note">Data dari server</div>
@@ -1040,7 +1067,7 @@
         <div class="stat-card">
           <div class="stat-top">
             Active Tasks
-            <span class="stat-icon"><i data-lucide="activity"></i></span>
+            <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg></span>
           </div>
           <div class="stat-value" id="statActive">0</div>
           <div class="stat-note">Tugas sedang berjalan</div>
@@ -1049,7 +1076,7 @@
         <div class="stat-card">
           <div class="stat-top">
             Connection
-            <span class="stat-icon"><i data-lucide="radio"></i></span>
+            <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg></span>
           </div>
           <div class="stat-value" id="statConnection">Offline</div>
           <div class="stat-note">WebSocket status</div>
@@ -1067,7 +1094,7 @@
           <div class="system-card">
             <div class="system-header">
               CPU Usage
-              <i data-lucide="cpu" width="15"></i>
+              <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-cpu"></use></svg>
             </div>
             <div class="system-value" id="cpuValue">—%</div>
             <div class="system-track">
@@ -1078,7 +1105,7 @@
           <div class="system-card">
             <div class="system-header">
               RAM Usage
-              <i data-lucide="memory-stick" width="15"></i>
+              <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-memory-stick"></use></svg>
             </div>
             <div class="system-value" id="ramValue">—%</div>
             <div class="system-track">
@@ -1089,7 +1116,7 @@
           <div class="system-card">
             <div class="system-header">
               Disk Usage
-              <i data-lucide="hard-drive" width="15"></i>
+              <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-hard-drive"></use></svg>
             </div>
             <div class="system-value" id="diskValue">—%</div>
             <div class="system-track">
@@ -1110,11 +1137,11 @@
           <div class="add-heading">Masukkan link yang ingin di-mirror</div>
           <form class="add-form" id="addForm">
             <div class="input-wrap">
-              <i data-lucide="link"></i>
+              <svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>
               <input class="input" id="url" placeholder="https://example.com/file.zip atau magnet:..." required>
             </div>
             <button class="primary-btn" id="mirrorBtn">
-              <i data-lucide="plus"></i>
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
               Create Mirror
             </button>
           </form>
@@ -1133,7 +1160,7 @@
 
         <div class="task-list" id="tasks">
           <div class="empty-state">
-            <div class="empty-icon"><i data-lucide="inbox"></i></div>
+            <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg></div>
             <div class="empty-title">Belum ada aktivitas</div>
             <div class="empty-desc">Task mirror akan muncul di sini.</div>
           </div>
@@ -1164,9 +1191,7 @@
       let currentTasks = [];
       let isSubmitting = false;
       let isLoggingIn = false;
-      let lenis = null;
 
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       // UTILITIES
 
@@ -1191,51 +1216,19 @@
       };
 
       function icon(name) {
-        const node = document.createElement('i');
-        node.setAttribute('data-lucide', name);
+        const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        node.setAttribute('class', 'icon');
+        node.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#i-${name}`);
+        node.append(use);
         return node;
-      }
-
-      function refreshIcons() {
-        if (window.lucide) lucide.createIcons();
-      }
-
-      function animateIn(targets) {
-        if (reduceMotion || !window.gsap) return;
-
-        gsap.from(targets, {
-          opacity: 0,
-          y: 12,
-          duration: .45,
-          stagger: .07,
-          ease: 'power2.out',
-          clearProps: 'transform'
-        });
       }
 
       function toast(message, type = 'success') {
         const node = el('div', `toast ${type}`, message);
         $('toasts').append(node);
-
-        if (window.gsap && !reduceMotion) {
-          gsap.fromTo(node,
-            { opacity: 0, x: 20 },
-            { opacity: 1, x: 0, duration: .25, ease: 'power2.out' }
-          );
-        }
-
-        setTimeout(() => {
-          if (window.gsap && !reduceMotion) {
-            gsap.to(node, {
-              opacity: 0,
-              x: 20,
-              duration: .2,
-              onComplete: () => node.remove()
-            });
-          } else {
-            node.remove();
-          }
-        }, 3500);
+        setTimeout(() => node.remove(), 3500);
       }
 
       // THEME
@@ -1248,7 +1241,6 @@
         button.replaceChildren(icon(theme === 'dark' ? 'sun' : 'moon'));
         button.title = theme === 'dark' ? 'Light mode' : 'Dark mode';
 
-        refreshIcons();
       }
 
       setTheme(store.theme || 'light');
@@ -1267,19 +1259,6 @@
         $('login').hidden = loggedIn;
         $('app').hidden = !loggedIn;
 
-        if (loggedIn) {
-          refreshIcons();
-
-          if (window.gsap && !reduceMotion) {
-            gsap.from('.main > *', {
-              opacity: 0,
-              y: 15,
-              stagger: .07,
-              duration: .5,
-              ease: 'power2.out'
-            });
-          }
-        }
       }
 
       function logout() {
@@ -1450,7 +1429,6 @@
           );
 
           box.append(empty);
-          refreshIcons();
           return;
         }
 
@@ -1527,8 +1505,6 @@
           box.append(card);
         }
 
-        refreshIcons();
-        animateIn(box.children);
       }
 
       // SYSTEM MONITOR
@@ -1645,38 +1621,8 @@
 
       $('logout').onclick = logout;
 
-      // LENIS
-
-      function initLenis() {
-        if (reduceMotion || !window.Lenis) return;
-
-        lenis = new Lenis({
-          duration: 1.1,
-          smoothWheel: true,
-          wheelMultiplier: 1,
-          touchMultiplier: 1.5
-        });
-
-        if (window.gsap) {
-          gsap.ticker.add(time => {
-            lenis.raf(time * 1000);
-          });
-
-          gsap.ticker.lagSmoothing(0);
-        } else {
-          function raf(time) {
-            lenis.raf(time);
-            requestAnimationFrame(raf);
-          }
-
-          requestAnimationFrame(raf);
-        }
-      }
-
       // INITIALIZATION
 
-      initLenis();
-      refreshIcons();
       updateDate();
 
       if (store.token) {

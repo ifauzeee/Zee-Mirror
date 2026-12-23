@@ -50,7 +50,6 @@ type Config struct {
 	DBDriver                 string
 	EncryptionKey            []byte
 	RcloneDestFallbacks      []string
-	BotTokens                []string
 	AuthorizedUsers          []int64
 	MaxRetries               int
 	AutoCleanupDays          int
@@ -151,17 +150,6 @@ func LoadConfig() *Config {
 		}
 	}
 
-	if botTokens := os.Getenv("BOT_TOKENS"); botTokens != "" {
-		for _, t := range strings.Split(botTokens, ",") {
-			t = strings.TrimSpace(t)
-			if t != "" {
-				cfg.BotTokens = append(cfg.BotTokens, decryptConfigValue(t, cfg.EncryptionKey))
-			}
-		}
-	} else if cfg.BotToken != "" {
-		cfg.BotTokens = []string{cfg.BotToken}
-	}
-
 	return cfg
 }
 
@@ -191,8 +179,9 @@ func Reload() *Config {
 	return newCfg
 }
 
+// getEnv treats an empty value as not set, because .env.example lists settings without a value.
 func getEnv(key, fallback string) string {
-	if value, ok := os.LookupEnv(key); ok {
+	if value := os.Getenv(key); value != "" {
 		return value
 	}
 	return fallback
@@ -245,8 +234,8 @@ func decryptConfigValue(val string, key []byte) string {
 }
 
 func (c *Config) Validate() error {
-	if len(c.BotTokens) == 0 {
-		return fmt.Errorf("BOT_TOKEN or BOT_TOKENS must be set")
+	if c.BotToken == "" {
+		return fmt.Errorf("BOT_TOKEN must be set")
 	}
 	if c.OwnerID == 0 {
 		return fmt.Errorf("OWNER_ID must be set")

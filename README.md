@@ -142,7 +142,7 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Latest | Video/audio downloader supporting YouTube + 1000 websites |
 | [rclone](https://rclone.org) | Latest | Cloud storage transfer and management for 40+ providers |
 | [ffmpeg](https://ffmpeg.org) | Latest | Media processing — video compression, audio extraction, format conversion, subtitle operations |
-| [7zz (p7zip)](https://7-zip.org) | Latest | High-performance archive compression and extraction (zip, 7z, rar, tar…) |
+| [7zz (7-Zip)](https://7-zip.org) | Latest | High-performance archive compression and extraction (zip, 7z, rar, tar…) |
 | [Local Bot API](https://github.com/aiogram/telegram-bot-api) | Latest | Self-hosted Telegram Bot API server for handling files larger than 2GB |
 | [speedtest-cli](https://github.com/sivel/speedtest-cli) | Latest | Network bandwidth testing |
 | [Python 3](https://python.org) | Alpine | Runtime for yt-dlp and speedtest-cli |
@@ -199,7 +199,7 @@ TELEGRAM_API_HASH=your_api_hash         # From my.telegram.org
 # ─── RECOMMENDED ───────────────────────────────────────
 RCLONE_DEST=gdrive:/Zee-Mirror          # Default upload destination
 WEB_DASHBOARD_TOKEN=your_secure_pass    # Dashboard login password
-WEB_DASHBOARD_URL=http://your-ip        # Your server's public IP/domain
+WEB_DASHBOARD_URL=http://localhost      # Or https://your-domain behind a reverse proxy
 ```
 
 > 📝 See the [Full Configuration Reference](#%EF%B8%8F-configuration-reference) for all available variables.
@@ -306,7 +306,6 @@ All configuration is managed through environment variables in the `.env` file.
 | Variable | Description |
 |----------|-------------|
 | `BOT_TOKEN` | Telegram Bot API token obtained from [@BotFather](https://t.me/BotFather) |
-| `BOT_TOKENS` | Comma-separated list of multiple bot tokens — runs several bot instances simultaneously (takes precedence over `BOT_TOKEN`) |
 | `OWNER_ID` | Telegram User ID of the bot owner (numeric). The owner has full admin privileges |
 | `TELEGRAM_API_ID` | API ID from [my.telegram.org](https://my.telegram.org). Required for Local Bot API (>2GB files) |
 | `TELEGRAM_API_HASH` | API Hash from [my.telegram.org](https://my.telegram.org). Required for Local Bot API (>2GB files) |
@@ -319,8 +318,8 @@ All configuration is managed through environment variables in the `.env` file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DASHBOARD_PORT` | `80` | External port for the web dashboard (the port you access in your browser) |
-| `DASHBOARD_PORT_INTERNAL` | `8080` | Internal container listen port (typically unchanged) |
+| `DASHBOARD_PORT` | `80` | Port of the web dashboard on the server. Only reachable from the server itself, see [Accessing the Dashboard](#accessing-the-dashboard) |
+| `DASHBOARD_PORT_INTERNAL` | `8080` | Port the bot listens on. Docker Compose always uses `8080` |
 | `WEB_DASHBOARD_URL` | `http://localhost` | Public URL of the dashboard. Used for generating links in bot messages |
 | `WEB_DASHBOARD_TOKEN` | (required) | Password for dashboard login. The bot refuses to start if it is empty or the old default `zee-mirror-secret` |
 | `TRUST_PROXY_HEADERS` | `false` | Set `true` only behind a trusted reverse proxy. Then the client IP comes from `X-Forwarded-For` / `X-Real-IP` for rate limiting and audit logs. Left `false`, those headers are ignored so they cannot be forged |
@@ -663,8 +662,28 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 
 | | |
 |---|---|
-| **URL** | `http://your-server-ip:DASHBOARD_PORT` (default port `80`) |
+| **URL** | `http://localhost:DASHBOARD_PORT` on the server (default port `80`) |
 | **Login** | Use the `WEB_DASHBOARD_TOKEN` value from your `.env` file |
+
+The dashboard has no encryption of its own, so Docker only opens it to the server itself. From another computer you can use an SSH tunnel and open `http://localhost:8080`:
+
+```bash
+ssh -L 8080:127.0.0.1:80 user@your-server
+```
+
+To publish it, or to use webhook mode, put an HTTPS reverse proxy in front. With [Caddy](https://caddyserver.com) on the server:
+
+```
+your-domain.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+```env
+DASHBOARD_PORT=8080
+WEB_DASHBOARD_URL=https://your-domain.com
+TRUST_PROXY_HEADERS=true
+```
 
 ### What it shows
 
@@ -1034,9 +1053,9 @@ Three **GitHub Actions** workflows ensure code quality on every push and PR:
 <details>
 <summary><b>🌐 Dashboard not loading</b></summary>
 
-1. Check `DASHBOARD_PORT` is not blocked by a firewall
-2. Verify port mapping: `docker ps` should show `0.0.0.0:80->8080/tcp`
-3. Try accessing directly: `curl http://localhost:DASHBOARD_PORT/api/health`
+1. The dashboard only opens on the server itself. From another computer use an SSH tunnel or an HTTPS reverse proxy
+2. Verify port mapping: `docker ps` should show `127.0.0.1:80->8080/tcp`
+3. On the server, try: `curl http://localhost:DASHBOARD_PORT/api/health`
 4. Check browser console for any CORS or auth errors
 </details>
 
