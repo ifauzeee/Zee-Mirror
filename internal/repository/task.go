@@ -27,6 +27,7 @@ type TaskRepository interface {
 	SaveScheduled(ctx context.Context, task domain.ScheduledTask) error
 	GetPendingScheduled(ctx context.Context) ([]domain.ScheduledTask, error)
 	MarkScheduledDone(ctx context.Context, id, taskID string) error
+	SetScheduledStatus(ctx context.Context, id, status string) error
 	DeleteScheduled(ctx context.Context, id string) error
 }
 
@@ -51,6 +52,7 @@ type ScheduledTaskRepository interface {
 	SaveScheduled(ctx context.Context, task domain.ScheduledTask) error
 	GetPendingScheduled(ctx context.Context) ([]domain.ScheduledTask, error)
 	MarkScheduledDone(ctx context.Context, id, taskID string) error
+	SetScheduledStatus(ctx context.Context, id, status string) error
 	DeleteScheduled(ctx context.Context, id string) error
 }
 

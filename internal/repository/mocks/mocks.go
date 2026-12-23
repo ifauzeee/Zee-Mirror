@@ -174,6 +174,11 @@ func (m *MockRepository) MarkScheduledDone(ctx context.Context, id, taskID strin
 	return args.Error(0)
 }
 
+func (m *MockRepository) SetScheduledStatus(ctx context.Context, id, status string) error {
+	args := m.Called(ctx, id, status)
+	return args.Error(0)
+}
+
 func (m *MockRepository) DeleteScheduled(ctx context.Context, id string) error {
 	args := m.Called(ctx, id)
 	return args.Error(0)
