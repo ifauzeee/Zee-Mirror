@@ -13,6 +13,11 @@ var markdownEscapeRe = regexp.MustCompile("\\\\([_*\\[\\]()~`>#+\\-=|{}.!\\\\])"
 // Send sends a message or edit. If Telegram cannot parse its MarkdownV2, it is sent again as plain text
 // instead of being lost.
 func (s *BotService) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
+	// The command a message replies to is usually deleted by now (AutoDeleteCommandAndReply).
+	if m, ok := c.(tgbotapi.MessageConfig); ok && m.ReplyParameters.MessageID != 0 {
+		m.ReplyParameters.AllowSendingWithoutReply = true
+		c = m
+	}
 	sent, err := s.Bot.Send(c)
 	if err == nil || !strings.Contains(err.Error(), "can't parse entities") {
 		return sent, err

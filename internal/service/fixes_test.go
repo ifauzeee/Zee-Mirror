@@ -37,6 +37,9 @@ func newFakeTelegram(t *testing.T) (*tgbotapi.BotAPI, *[]string) {
 		case r.FormValue("parse_mode") != "" && strings.Contains(text, "BROKEN"):
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: can't parse entities: x"}`))
+		case strings.Contains(r.FormValue("reply_parameters"), `"message_id":5`) && !strings.Contains(r.FormValue("reply_parameters"), `"allow_sending_without_reply":true`):
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: message to be replied not found"}`))
 		default:
 			sent = append(sent, text)
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":7,"chat":{"id":1,"type":"private"},"date":1}}`))
@@ -78,6 +81,12 @@ func TestSend_FallsBackToPlainText(t *testing.T) {
 	_, err = s.Send(edit)
 	require.NoError(t, err)
 	require.Equal(t, []string{"BROKEN (5/5) - done.", "BROKEN edit"}, *sent)
+}
+
+func TestReply_WorksAfterTheCommandWasDeleted(t *testing.T) {
+	s, sent := newFixesService(t)
+	s.Reply(&tgbotapi.Message{MessageID: 5, Chat: tgbotapi.Chat{ID: 1}}, "answer")
+	require.Equal(t, []string{"answer"}, *sent)
 }
 
 func TestCancelTaskFor_OnlyOwnerOrAdmin(t *testing.T) {

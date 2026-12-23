@@ -320,15 +320,8 @@ func (s *BotService) HandleCreateTaskError(chatID int64, messageID int, err erro
 	msg.ParseMode = MarkdownV2
 	msg.ReplyParameters.MessageID = messageID
 
-	_, sendErr := s.Send(msg)
-	if sendErr != nil {
-		slog.Warn("Failed to send error with reply, trying without reply", "error", sendErr)
-		msg.ReplyParameters.MessageID = 0
-		_, sendErr = s.Send(msg)
-		if sendErr != nil {
-			slog.Error("Failed to send error message completely", "error", sendErr)
-			return
-		}
+	if _, err := s.Send(msg); err != nil {
+		slog.Error("Failed to send error message", "error", err)
 	}
 }
 func (s *BotService) GetFileWithFallback(fileID string) (tgbotapi.File, bool, error) {
