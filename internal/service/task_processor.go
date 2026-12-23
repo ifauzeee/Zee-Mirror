@@ -36,7 +36,7 @@ func (s *BotService) processTask(task *Task) {
 	slog.Info("Starting task processing", "taskID", task.ID, "type", task.Type)
 
 	if s.TaskManager.CheckpointManager != nil {
-		go s.TaskManager.CheckpointManager.StartPeriodicCheckpoint(task.Ctx, &task.Task, 30*time.Second)
+		defer s.startCheckpoints(task)()
 	}
 
 	if (task.Type == TypeMirror || task.Type == TypeLeech) && strings.HasPrefix(url, "tgfileid://") {
@@ -106,6 +106,31 @@ func (s *BotService) processTask(task *Task) {
 	default:
 		task.SetError(fmt.Sprintf("Unknown task type: %s", task.Type))
 		s.updateTaskStatus(task)
+	}
+}
+
+// startCheckpoints saves the task's progress until the returned function is called.
+func (s *BotService) startCheckpoints(task *Task) func() {
+	cm := s.TaskManager.CheckpointManager
+	ctx, cancel := context.WithCancel(task.Ctx)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		cm.StartPeriodicCheckpoint(ctx, &task.Task, 30*time.Second)
+	}()
+
+	return func() {
+		cancel()
+		// Stopping saves once more, so a finished task's checkpoint can only be deleted afterwards.
+		<-stopped
+		var finished bool
+		task.Read(func() { finished = isTerminalStatus(task.Status) })
+		if !finished {
+			return
+		}
+		if err := cm.DeleteCheckpoint(task.ID); err != nil {
+			slog.Warn("Failed to delete checkpoint", "taskID", task.ID, "error", err)
+		}
 	}
 }
 
