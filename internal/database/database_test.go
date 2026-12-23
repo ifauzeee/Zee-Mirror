@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -236,5 +237,44 @@ func TestSetNotifyURLByUser(t *testing.T) {
 	got, _ = db.GetTaskByID(ctx, "n1")
 	if got.NotifyURL != "https://hook.example/x" {
 		t.Errorf("Save overwrote notify_url: %q", got.NotifyURL)
+	}
+}
+
+func TestGetPendingScheduled_ComparesAcrossZones(t *testing.T) {
+	db, err := NewDB("sqlite", t.TempDir(), "", "../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+
+	wib := time.FixedZone("WIB", 7*3600)
+	west := time.FixedZone("West", -7*3600)
+	now := time.Now()
+	for id, at := range map[string]time.Time{
+		"due-utc":    now.Add(-time.Minute).UTC(),
+		"due-wib":    now.Add(-time.Minute).In(wib),
+		"due-west":   now.Add(-time.Minute).In(west),
+		"later-utc":  now.Add(time.Hour).UTC(),
+		"later-wib":  now.Add(time.Hour).In(wib),
+		"later-west": now.Add(time.Hour).In(west),
+	} {
+		st := domain.ScheduledTask{ID: id, TaskType: "mirror", URL: "https://example.com/a", ScheduledAt: at.Format(time.RFC3339)}
+		if err = db.SaveScheduled(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tasks, err := db.GetPendingScheduled(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, task := range tasks {
+		got = append(got, task.ID)
+	}
+	slices.Sort(got)
+	if want := []string{"due-utc", "due-west", "due-wib"}; !slices.Equal(got, want) {
+		t.Fatalf("due schedules = %v, want %v", got, want)
 	}
 }

@@ -19,10 +19,16 @@ func (db *DB) SaveScheduled(ctx context.Context, task domain.ScheduledTask) erro
 }
 
 func (db *DB) GetPendingScheduled(ctx context.Context) ([]domain.ScheduledTask, error) {
+	// datetime() converts the stored zone offset to UTC; comparing the raw text ran schedules hours late.
+	due := "datetime(scheduled_at) <= datetime('now')"
+	if db.driver == "postgres" {
+		due = "scheduled_at <= NOW() AT TIME ZONE 'UTC'"
+	}
+
 	query := fmt.Sprintf(`
 		SELECT id, task_type, url, file_name, chat_id, user_id, zip, unzip, password, quality, scheduled_at, status, task_id, created_at 
-		FROM scheduled_tasks WHERE status='pending' AND scheduled_at <= %s
-	`, db.nowExpr())
+		FROM scheduled_tasks WHERE status='pending' AND %s
+	`, due)
 
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {

@@ -62,7 +62,7 @@ func HandleSchedule(s *service.BotService, message *tgbotapi.Message, args strin
 		Unzip:       taskType == "unzip",
 		Password:    "",
 		Quality:     "",
-		ScheduledAt: scheduledAt.Format(time.RFC3339),
+		ScheduledAt: scheduledAt.UTC().Format(time.RFC3339),
 		Status:      "pending",
 	}
 
