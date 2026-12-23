@@ -31,9 +31,7 @@ func TestValidNotifyURL(t *testing.T) {
 }
 
 func TestNotifyTaskWebhook(t *testing.T) {
-	blocked := netguard.Blocked
-	netguard.Blocked = func(netip.Addr) bool { return false }
-	t.Cleanup(func() { netguard.Blocked = blocked })
+	t.Cleanup(netguard.SetBlocked(func(netip.Addr) bool { return false }))
 
 	received := make(chan map[string]interface{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

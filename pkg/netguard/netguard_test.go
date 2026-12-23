@@ -26,8 +26,7 @@ func TestIsPrivate(t *testing.T) {
 // allowOnly makes 127.0.0.1 count as public; 127.0.0.2 stays private.
 func allowOnly(t *testing.T) {
 	t.Helper()
-	Blocked = func(ip netip.Addr) bool { return ip.String() != "127.0.0.1" }
-	t.Cleanup(func() { Blocked = isPrivate })
+	t.Cleanup(SetBlocked(func(ip netip.Addr) bool { return ip.String() != "127.0.0.1" }))
 }
 
 func TestClient_RefusesPrivateAddresses(t *testing.T) {

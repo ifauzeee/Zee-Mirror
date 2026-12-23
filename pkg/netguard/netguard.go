@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -22,8 +23,17 @@ var reserved = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"),
 }
 
-// Blocked decides which addresses are refused. Tests replace it to reach a local server.
-var Blocked = isPrivate
+// blocked decides which addresses are refused. It is atomic because connections that are opened in the
+// background may still read it while a test puts it back.
+var blocked atomic.Pointer[func(netip.Addr) bool]
+
+func init() { SetBlocked(isPrivate) }
+
+// SetBlocked lets tests reach a local server. The returned function restores the previous rule.
+func SetBlocked(f func(netip.Addr) bool) (restore func()) {
+	old := blocked.Swap(&f)
+	return func() { blocked.Store(old) }
+}
 
 func isPrivate(ip netip.Addr) bool {
 	ip = ip.Unmap()
@@ -43,7 +53,7 @@ var dialer = &net.Dialer{
 		if err != nil {
 			return err
 		}
-		if Blocked(addr.Addr()) {
+		if (*blocked.Load())(addr.Addr()) {
 			return ErrPrivateAddress
 		}
 		return nil
