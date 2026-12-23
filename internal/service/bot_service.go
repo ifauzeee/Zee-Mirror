@@ -103,6 +103,12 @@ func NewBotService(bot *tgbotapi.BotAPI, cfg *config.Config, db repository.FullR
 		s.Settings.YTDLPQuality = val
 	}
 
+	// Without ":" rclone would use a folder on this server.
+	if val, err := db.Get(ctx, "rclone_dest"); err == nil && strings.Contains(val, ":") {
+		slog.Info("Using the upload destination from /setstorage", "dest", val)
+		cfg.SetDest(val)
+	}
+
 	processFunc := func(task *Task) {
 		s.processTask(task)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"zee-mirror/internal/domain"
+	"zee-mirror/pkg/netguard"
 )
 
 // ValidNotifyURL rejects non-http(s) callback targets at the trust boundary.
@@ -41,7 +42,6 @@ func (s *BotService) SetUserNotify(userID int64, rawURL string) int {
 }
 
 // notifyTaskWebhook POSTs a terminal-status payload to the task's notify URL.
-// ponytail: user-supplied URL, no SSRF allowlist; add one if untrusted users ever get API keys.
 func (s *BotService) notifyTaskWebhook(snap domain.TaskSnapshot) {
 	if !ValidNotifyURL(snap.NotifyURL) {
 		slog.Warn("Skipping task webhook with invalid notify url", "taskID", snap.ID, "url", snap.NotifyURL)
@@ -66,7 +66,7 @@ func (s *BotService) notifyTaskWebhook(snap domain.TaskSnapshot) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := netguard.Client(0).Do(req)
 	if err != nil {
 		slog.Error("Task webhook delivery failed", "error", err, "taskID", snap.ID)
 		return

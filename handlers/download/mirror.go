@@ -3,6 +3,7 @@ package download
 import (
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 
 	"zee-mirror/internal/service"
@@ -12,12 +13,34 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
+var invalidDestMessage = service.GetErrorMessage("INVALID FORMAT", "Tujuan harus berbentuk `remote:/folder`")
+
+// destRe matches a remote from rclone.conf. Other forms would reach this server's files: without ":"
+// rclone uses a local folder, and ":local:/x" or "a,opt=b:" define a remote on the spot.
+var destRe = regexp.MustCompile(`^\w[\w.+@-]*:`)
+
+// destsFrom reads the "remote:/a" or "remote:/a|remote:/b" destinations of a command.
+func destsFrom(args string) ([]string, bool) {
+	arg := utils.ExtractDest(args)
+	if arg == "" {
+		return nil, true
+	}
+	dests := strings.SplitN(arg, "|", 2)
+	for _, dest := range dests {
+		if !destRe.MatchString(dest) {
+			return nil, false
+		}
+	}
+	return dests, true
+}
+
 func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", err.Error()))
+	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
+	dests, ok := destsFrom(args)
+	if !ok {
+		s.Reply(message, invalidDestMessage)
 		return
 	}
-	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	var fileName string
 
 	if name != "" {
@@ -27,7 +50,7 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 	if message.ReplyToMessage != nil {
 		fileID, replyName, fileSize := s.ExtractFileFromReply(message.ReplyToMessage)
 		if fileID != "" {
-			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeMirror, zip, unzip, password, quality)
+			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeMirror, zip, unzip, password, quality, dests...)
 			return
 		}
 	}
@@ -52,24 +75,10 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 		if message.ReplyToMessage != nil {
 			replyID = message.ReplyToMessage.MessageID
 		}
-		if _, dest2, ok := strings.Cut(utils.ExtractDest(args), "|"); ok && !strings.Contains(dest2, ":") {
-			// Without ":" rclone would copy the file to a folder on this server.
-			s.Reply(message, service.GetErrorMessage("INVALID FORMAT", "Tujuan kedua harus berbentuk `remote:/folder`"))
-			return
-		}
-		task, err := s.TaskManager.CreateTask(service.TypeMirror, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false)
+		task, err := s.TaskManager.CreateTask(service.TypeMirror, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false, dests...)
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 			return
-		}
-		destStr := utils.ExtractDest(args)
-		if destStr != "" {
-			parts := strings.SplitN(destStr, "|", 2)
-			task.Dest = parts[0]
-			if len(parts) > 1 {
-				task.Dest2 = parts[1]
-			}
-			_ = task.SaveToDB()
 		}
 		slog.Info("Mirror task created", "taskID", task.ID, "url", url)
 
@@ -94,12 +103,12 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 }
 
 func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, GetErrorMessage("QUOTA EXCEEDED", err.Error()))
+	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
+	dests, ok := destsFrom(args)
+	if !ok {
+		s.Reply(message, invalidDestMessage)
 		return
 	}
-
-	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	if url == "" {
 		url = utils.ExtractMagnetFromText(args)
 	}
@@ -118,7 +127,7 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 	if message.ReplyToMessage != nil {
 		fileID, replyName, fileSize := s.ExtractFileFromReply(message.ReplyToMessage)
 		if fileID != "" {
-			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeLeech, zip, unzip, password, quality)
+			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeLeech, zip, unzip, password, quality, dests...)
 			return
 		}
 	}
@@ -137,24 +146,10 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 		if message.ReplyToMessage != nil {
 			replyID = message.ReplyToMessage.MessageID
 		}
-		if _, dest2, ok := strings.Cut(utils.ExtractDest(args), "|"); ok && !strings.Contains(dest2, ":") {
-			// Without ":" rclone would copy the file to a folder on this server.
-			s.Reply(message, service.GetErrorMessage("INVALID FORMAT", "Tujuan kedua harus berbentuk `remote:/folder`"))
-			return
-		}
-		task, err := s.TaskManager.CreateTask(service.TypeLeech, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false)
+		task, err := s.TaskManager.CreateTask(service.TypeLeech, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false, dests...)
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 			return
-		}
-		destStr := utils.ExtractDest(args)
-		if destStr != "" {
-			parts := strings.SplitN(destStr, "|", 2)
-			task.Dest = parts[0]
-			if len(parts) > 1 {
-				task.Dest2 = parts[1]
-			}
-			_ = task.SaveToDB()
 		}
 		slog.Info("Leech task created", "taskID", task.ID, "url", url)
 

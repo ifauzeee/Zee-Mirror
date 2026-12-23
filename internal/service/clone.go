@@ -19,11 +19,6 @@ import (
 )
 
 func (s *BotService) HandleClone(message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.reply(message, GetErrorMessage("QUOTA EXCEEDED", err.Error()))
-		return
-	}
-
 	url, _, _, _, _, name, _, _ := utils.ParseFlags(args)
 	if url == "" {
 		url = utils.ExtractURLFromText(args)
@@ -77,7 +72,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	}
 
 	configPath := filepath.Join(s.TaskManager.ConfigDir, "rclone.conf")
-	remoteName := strings.Split(s.TaskManager.RcloneDest, ":")[0]
+	remoteName := strings.Split(s.Config.Dest(), ":")[0]
 
 	driveName, isDir, driveSize, err := drive.GetDriveInfo(task.Ctx, driveID, configPath, remoteName, isFolderHint, task.URL)
 	if err != nil {
@@ -107,7 +102,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	})
 	s.updateTaskStatus(task)
 
-	args, dest := s.buildRcloneCloneArgs(remoteName, driveID, s.TaskManager.RcloneDest, name, configPath, isDir)
+	args, dest := s.buildRcloneCloneArgs(remoteName, driveID, s.Config.Dest(), name, configPath, isDir)
 
 	task.RemotePath = dest
 

@@ -32,7 +32,7 @@ func handleDriveFileInfoDetailed(s *service.BotService, chatID int64, messageID 
 }
 
 func resolvePaths(s *service.BotService, relPath string) (string, string) {
-	basePath := strings.TrimSuffix(s.TaskManager.RcloneDest, "/")
+	basePath := strings.TrimSuffix(s.Config.Dest(), "/")
 	cleanedRel := strings.Trim(relPath, "/")
 	targetPath := basePath
 	if cleanedRel != "" {
@@ -71,7 +71,7 @@ func getCloudLink(ctx context.Context, s *service.BotService, targetPath, config
 
 func generateIndexLink(s *service.BotService, targetPath string) string {
 	targetPathSlash := strings.ReplaceAll(targetPath, "\\", "/")
-	rcloneDestSlash := strings.ReplaceAll(s.TaskManager.RcloneDest, "\\", "/")
+	rcloneDestSlash := strings.ReplaceAll(s.Config.Dest(), "\\", "/")
 	rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
 
 	var relPath string

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"zee-mirror/internal/domain"
+	"zee-mirror/pkg/netguard"
 )
 
 func (s *BotService) addSessionStatus(sessionID, message string) {
@@ -99,6 +100,8 @@ func (s *BotService) fetchMagnetMetadata(sessionID, urlStr, tmpDir string) (stri
 		"--dht-entry-point=dht.transmissionbt.com:6881",
 		"--dht-entry-point=router.bittorrent.com:6881",
 		"--summary-interval=10",
+		"--all-proxy=" + netguard.ProxyURL(),
+		"--proxy-method=tunnel",
 		urlStr,
 	}
 

@@ -104,7 +104,7 @@ func HandleStorages(s *service.BotService, message *tgbotapi.Message) {
 	}
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2Code(s.TaskManager.RcloneDest) + "`\n\n")
+	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2Code(s.Config.Dest()) + "`\n\n")
 	text.WriteString("Pilih storage untuk upload\\:")
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text.String())
@@ -261,7 +261,7 @@ func HandleSetStorage(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
-	s.TaskManager.RcloneDest = args
+	s.Config.SetDest(args)
 	ctx := context.Background()
 	_ = s.DB.Set(ctx, "rclone_dest", args)
 

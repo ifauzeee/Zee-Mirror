@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -47,6 +48,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.Aria2RPCSecret == "" {
+		cfg.Aria2RPCSecret = rand.Text()
+	}
+
 	db, err := database.NewDB(cfg.DBDriver, cfg.ConfigDir, cfg.DatabaseURL, "migrations")
 	if err != nil {
 		slog.Error("Failed to initialize database", "error", err)
@@ -67,7 +72,7 @@ func main() {
 		slog.Warn("Userbot failed to start", "error", err)
 	}
 
-	aria2Daemon := torrent.NewAria2Daemon(cfg.ConfigDir)
+	aria2Daemon := torrent.NewAria2Daemon(cfg.ConfigDir, cfg.Aria2RPCSecret)
 	if err := aria2Daemon.Start(); err != nil {
 		slog.Error("Failed to start aria2 daemon", "error", err)
 	}
@@ -101,6 +106,10 @@ func main() {
 		text := m.Text
 		if text == "" {
 			text = m.Caption
+		}
+		if s.Settings.Mode() == service.ModeLeech {
+			download.HandleLeech(s, m, text)
+			return
 		}
 		download.HandleTorrent(s, m, text)
 	})

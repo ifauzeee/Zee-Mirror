@@ -116,7 +116,6 @@ type TaskManager struct {
 	Scheduler            *Scheduler
 	Semaphore            chan struct{}
 	ConfigDir            string
-	RcloneDest           string
 	DownloadDir          string
 	Wg                   sync.WaitGroup
 	ActiveCount          int
@@ -138,7 +137,6 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 		MaxConcurrent:        cfg.MaxConcurrentDownloads,
 		Semaphore:            make(chan struct{}, cfg.MaxConcurrentDownloads),
 		DownloadDir:          cfg.DownloadDir,
-		RcloneDest:           cfg.RcloneDest,
 		ConfigDir:            cfg.ConfigDir,
 		YTDLPSessions:        make(map[string]*YTDLPSession),
 		TorrentSessions:      make(map[string]*TorrentSession),
@@ -334,6 +332,10 @@ func isTerminalStatus(s TaskStatus) bool {
 }
 
 func (tm *TaskManager) validateTaskConstraints(url, quality string, userID int64) error {
+	if err := tm.checkQuota(userID); err != nil {
+		return err
+	}
+
 	if tm.StopDuplicate {
 		tm.Mu.RLock()
 		for _, t := range tm.Tasks {
@@ -366,12 +368,20 @@ func (tm *TaskManager) validateTaskConstraints(url, quality string, userID int64
 	return nil
 }
 
+// checkQuota enforces the daily limits and access period. Tasks from the web dashboard have no user.
+func (tm *TaskManager) checkQuota(userID int64) error {
+	if tm.Auth == nil || userID == 0 {
+		return nil
+	}
+	return tm.Auth.CheckQuota(userID)
+}
+
 // newTaskID has no "-": Telegram ends a command there, which broke the /cancel_<id> links.
 func newTaskID() string {
 	return strings.ReplaceAll(uuid.New().String(), "-", "")[:12]
 }
 
-func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatID int64, msgID, replyID int, userID int64, zip, unzip bool, password, quality string, expectedTotalSize int64, subtitleLangs string, hardsub bool) (*Task, error) {
+func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatID int64, msgID, replyID int, userID int64, zip, unzip bool, password, quality string, expectedTotalSize int64, subtitleLangs string, hardsub bool, dests ...string) (*Task, error) {
 	if err := tm.validateTaskConstraints(url, quality, userID); err != nil {
 		return nil, err
 	}
@@ -405,6 +415,7 @@ func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatI
 		},
 		DB: tm.DB,
 	}
+	task.setDests(dests)
 
 	tm.Mu.Lock()
 	tm.Tasks[task.ID] = task
@@ -426,7 +437,19 @@ func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatI
 	return task, nil
 }
 
-func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64, msgID int, userID int64, totalItems int) (*Task, error) {
+func (t *Task) setDests(dests []string) {
+	if len(dests) > 0 {
+		t.Dest = dests[0]
+	}
+	if len(dests) > 1 {
+		t.Dest2 = dests[1]
+	}
+}
+
+func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64, msgID int, userID int64, totalItems int, dests ...string) (*Task, error) {
+	if err := tm.checkQuota(userID); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 
 	task := &Task{
@@ -448,6 +471,7 @@ func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64,
 		},
 		DB: tm.DB,
 	}
+	task.setDests(dests)
 
 	tm.Mu.Lock()
 	tm.Tasks[task.ID] = task
@@ -458,7 +482,10 @@ func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64,
 	return task, nil
 }
 
-func (tm *TaskManager) CreatePlaylistSubTask(parent *Task, url, fileName string, index, total int, taskType TaskType) (*Task, error) {
+func (tm *TaskManager) CreatePlaylistSubTask(parent *Task, url, fileName string, index, total int, taskType TaskType, quality string) (*Task, error) {
+	if err := tm.checkQuota(parent.UserID); err != nil {
+		return nil, err
+	}
 	fileName = utils.SafeFileName(fileName)
 	ctx, cancel := context.WithCancel(parent.Ctx)
 
@@ -469,6 +496,9 @@ func (tm *TaskManager) CreatePlaylistSubTask(parent *Task, url, fileName string,
 			Status:        StatusQueued,
 			URL:           url,
 			FileName:      fileName,
+			Quality:       quality,
+			Dest:          parent.Dest,
+			Dest2:         parent.Dest2,
 			ChatID:        parent.ChatID,
 			UserID:        parent.UserID,
 			CreatedAt:     time.Now().UTC(),
@@ -795,14 +825,13 @@ func (t *Task) SetProgress(progress float64) {
 	})
 }
 
-func (t *Task) CompleteTelegramUpload(msgID int, uploadedSize int64, fileID, filePath string) {
+func (t *Task) CompleteTelegramUpload(msgID int, uploadedSize int64, fileID string) {
 	t.Update(func() {
 		t.ResultMessageID = msgID
 		t.Progress = 100
 		t.UploadedSize = uploadedSize
 		t.RemotePath = "telegram"
 		t.TelegramFileID = fileID
-		t.TelegramFilePath = filePath
 	})
 }
 
@@ -835,7 +864,7 @@ func (t *Task) SetError(err string) {
 		if t.Status == StatusCancelled {
 			return
 		}
-		t.Error = err
+		t.Error = utils.RedactToken(err)
 		t.Status = StatusFailed
 		t.CompletedAt = time.Now().UTC()
 		metrics.TasksTotal.WithLabelValues(string(t.Type), "failed").Inc()

@@ -13,18 +13,21 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"zee-mirror/pkg/netguard"
 )
 
 type Aria2Daemon struct {
 	Cmd       *exec.Cmd
 	ConfigDir string
+	Secret    string
 }
 
 var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-func NewAria2Daemon(configDir string) *Aria2Daemon {
+func NewAria2Daemon(configDir, secret string) *Aria2Daemon {
 	return &Aria2Daemon{
 		ConfigDir: configDir,
+		Secret:    secret,
 	}
 }
 
@@ -42,14 +45,13 @@ func (d *Aria2Daemon) Start() error {
 		"--save-session-interval=60",
 		"--max-concurrent-downloads=3",
 		"--check-certificate=false",
+		"--rpc-secret=" + d.Secret,
+		"--all-proxy=" + netguard.ProxyURL(),
+		// ftp and BitTorrent trackers only work through a tunnel.
+		"--proxy-method=tunnel",
 	}
 
-	secret := os.Getenv("ARIA2_RPC_SECRET")
-	if secret != "" {
-		args = append(args, "--rpc-secret="+secret)
-	}
-
-	// #nosec G702 -- args are internal constants plus optional env secret; no user input, no shell
+	// #nosec G702 -- args are internal constants plus the RPC secret; no user input, no shell
 	d.Cmd = execCommand(context.Background(), "aria2c", args...)
 	stdoutPipe, err := d.Cmd.StdoutPipe()
 	if err != nil {

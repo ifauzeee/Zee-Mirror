@@ -20,6 +20,8 @@ type Authorizer interface {
 	// IsPrivileged preserves the legacy env-based privilege (owner or
 	// AUTHORIZED_USERS) used for queue priority and duplicate bypass.
 	IsPrivileged(userID int64) bool
+	// CheckQuota reports why the user may not start another task now.
+	CheckQuota(userID int64) error
 }
 
 const (

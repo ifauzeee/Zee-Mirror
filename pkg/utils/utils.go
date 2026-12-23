@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"zee-mirror/pkg/netguard"
 )
 
 func ProgressBar(progress float64, width int) string {
@@ -522,15 +524,7 @@ func GetLastLines(s string, n int) string {
 }
 
 func ResolveFileName(urlStr string) string {
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
-			}
-			return nil
-		},
-	}
+	client := netguard.Client(10 * time.Second)
 
 	req, err := http.NewRequest("HEAD", urlStr, nil)
 	if err != nil {
@@ -595,8 +589,20 @@ func CopyFile(src, dst string) error {
 	return err
 }
 
-func DownloadFile(url, dst string) error {
-	resp, err := http.Get(url) //nolint:gosec
+// tokenRe matches a bot token, which is part of Telegram's file links and of the local Bot API's folders.
+var tokenRe = regexp.MustCompile(`\d{6,}(:|%3A)[\w-]{30,}`)
+
+// RedactToken hides bot tokens in text that is logged, stored or shown.
+func RedactToken(s string) string {
+	return tokenRe.ReplaceAllString(s, "<token>")
+}
+
+func DownloadFile(ctx context.Context, url, dst string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}

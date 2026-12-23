@@ -80,7 +80,7 @@ func (s *BotService) buildCompletionKeyboard(snapshot domain.TaskSnapshot) *tgbo
 
 	if s.Config.IndexURL != "" {
 		remotePath := strings.ReplaceAll(snapshot.RemotePath, "\\", "/")
-		rcloneDest := strings.TrimRight(strings.ReplaceAll(s.TaskManager.RcloneDest, "\\", "/"), "/")
+		rcloneDest := strings.TrimRight(strings.ReplaceAll(s.Config.Dest(), "\\", "/"), "/")
 		relPath := strings.TrimPrefix(remotePath, rcloneDest)
 		if relPath == remotePath {
 			parts := strings.SplitN(remotePath, ":", 2)

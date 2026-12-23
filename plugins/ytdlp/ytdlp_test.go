@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
+
+	"zee-mirror/internal/domain"
 )
 
 func TestGetPlaylistMetadata_PassesURL(t *testing.T) {
@@ -20,5 +22,12 @@ func TestGetPlaylistMetadata_PassesURL(t *testing.T) {
 	}
 	if !slices.Equal(got[len(got)-2:], []string{"--", "https://x/list"}) {
 		t.Errorf("url is not the last argument: %q", got)
+	}
+}
+
+func TestBuildYTDLPArgs_QualityFromSettings(t *testing.T) {
+	args := (&Engine{ConfigDir: t.TempDir()}).buildYTDLPArgs(&domain.Task{Quality: "1080p"}, "out")
+	if !slices.Contains(args, "bestvideo[height<=?1080]+bestaudio/best[height<=?1080]/best[height<=?1080]") {
+		t.Errorf("height is not a number: %q", args)
 	}
 }

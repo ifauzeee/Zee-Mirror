@@ -13,6 +13,8 @@ import (
 	"zee-mirror/internal/config"
 	"zee-mirror/internal/errors"
 	"zee-mirror/pkg/utils"
+
+	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
 type FFProbeOutput struct {
@@ -59,11 +61,7 @@ func (s *MediaService) HasAudioStream(inputPath string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	inputDir := filepath.Dir(inputPath)
-	inputName := filepath.Base(inputPath)
-
-	cmd := execCommand(ctx, "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", inputName)
-	cmd.Dir = inputDir
+	cmd := execCommand(ctx, "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", inputPath)
 	output, err := cmd.Output()
 	if err != nil {
 		return false, err
@@ -178,32 +176,54 @@ func (s *MediaService) FormatMediaInfo(filename string, info FFProbeOutput) stri
 	return ProfessionalMessage("✨ MEDIA INFORMATION ✨", content.String())
 }
 
-func (s *BotService) DownloadTelegramFile(fileID, fileName string) (string, error) {
+// resolveTelegramFile returns where a file can be read: a path if the local Bot API shares its folder
+// with the bot, otherwise a link. Both contain the bot token and must not be stored or shown.
+func (s *BotService) resolveTelegramFile(fileID string) (file tgbotapi.File, localPath, link string, err error) {
 	file, isOfficial, err := s.GetFileWithFallback(fileID)
+	if err != nil {
+		return file, "", "", err
+	}
+	if filepath.IsAbs(file.FilePath) {
+		for _, path := range []string{file.FilePath, strings.Replace(file.FilePath, "/var/lib/telegram-bot-api", s.Config.DownloadDir, 1)} {
+			if _, statErr := os.Stat(path); statErr == nil {
+				return file, path, "", nil
+			}
+		}
+	}
+	return file, "", s.GetFileLink(file, isOfficial), nil
+}
+
+// DownloadTelegramFile puts a file in a new media_<id> folder, which the disk cleanup removes later.
+func (s *BotService) DownloadTelegramFile(fileID, fileName string) (string, error) {
+	file, localPath, link, err := s.resolveTelegramFile(fileID)
 	if err != nil {
 		return "", err
 	}
 
-	if fileName = utils.SafeFileName(fileName); fileName == "" {
+	// ffmpeg would read a leading "-" as an option.
+	if fileName = strings.TrimLeft(utils.SafeFileName(fileName), "-"); fileName == "" {
 		fileName = filepath.Base(file.FilePath)
 	}
-
-	if filepath.IsAbs(file.FilePath) {
-		translatedPath := strings.Replace(file.FilePath, "/var/lib/telegram-bot-api", s.Config.DownloadDir, 1)
-		if _, err := os.Stat(translatedPath); err == nil {
-			slog.Info("Using local telegram file", "path", translatedPath)
-			return translatedPath, nil
-		}
-	}
-
-	inputPath := filepath.Join(s.Config.DownloadDir, fileName)
-	downloadURL := s.GetFileLink(file, isOfficial)
-	slog.Debug("Telegram file download URL", "url", downloadURL)
-
-	if err := s.DownloadFile(downloadURL, inputPath); err != nil {
+	root, err := filepath.Abs(s.Config.DownloadDir)
+	if err != nil {
 		return "", err
 	}
-	return inputPath, nil
+	dir := filepath.Join(root, "media_"+newTaskID())
+	if err = os.MkdirAll(dir, 0750); err != nil {
+		return "", err
+	}
+
+	path := filepath.Join(dir, fileName)
+	if localPath != "" {
+		err = os.Symlink(localPath, path)
+	} else {
+		err = utils.DownloadFile(context.Background(), link, path)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	return path, nil
 }
 
 func (s *BotService) HasAudioStream(inputPath string) (bool, error) {

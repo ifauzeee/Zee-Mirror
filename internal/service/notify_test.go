@@ -5,10 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
 	"zee-mirror/internal/domain"
+	"zee-mirror/pkg/netguard"
 )
 
 func TestValidNotifyURL(t *testing.T) {
@@ -29,6 +31,10 @@ func TestValidNotifyURL(t *testing.T) {
 }
 
 func TestNotifyTaskWebhook(t *testing.T) {
+	blocked := netguard.Blocked
+	netguard.Blocked = func(netip.Addr) bool { return false }
+	t.Cleanup(func() { netguard.Blocked = blocked })
+
 	received := make(chan map[string]interface{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

@@ -583,7 +583,7 @@ To download from sites that require login or are strictly rate-limited (like **G
 | Command | Description |
 |---------|-------------|
 | `/storages` | List all configured rclone remotes with their types and paths |
-| `/setstorage <remote:/path>` | Set the default upload destination for all subsequent tasks |
+| `/setstorage <remote:/path>` | Set the default upload destination for all subsequent tasks. Kept after a restart, in place of `RCLONE_DEST` |
 
 **Supported Storage Providers** (via rclone):
 Google Drive, OneDrive, Mega, Amazon S3, Dropbox, Box, Backblaze B2, Azure Blob, Google Cloud Storage, FTP/SFTP, and [40+ more](https://rclone.org/overview/).
@@ -601,11 +601,11 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 | `/extractaudio` | Extract the audio track from a video file and send as MP3/AAC |
 | `/compress [quality]` | Compress video with quality presets: `low`, `medium`, `high` |
 | `/thumbnail [timestamp]` | Generate a single thumbnail image at the specified timestamp (e.g., `00:01:30`) |
-| `/screenshots <video> [count]` | Generate N evenly-spaced screenshots from a video |
-| `/subtitle <video> <sub>` | Embed a subtitle file (.srt, .ass) as a selectable track |
-| `/hardsub` | Hardcode (burn-in) subtitles permanently into the video |
+| `/screenshots [count]` | Generate N evenly-spaced screenshots from a video |
+| `/subtitle` | Embed a subtitle as a selectable track. Send the subtitle file as a reply to the video, with the command as its caption |
+| `/hardsub` | Hardcode (burn-in) subtitles permanently into the video. Used like `/subtitle` |
 | `/rescale` | Rescale video resolution (e.g., 1080p → 720p) |
-| `/convert <file> <format>` | Convert between media formats: `mp4`, `mkv`, `mp3`, `aac`, `flac`, `wav`, etc. |
+| `/convert <format>` | Convert between media formats: `mp4`, `mkv`, `mp3`, `aac`, `flac`, `wav`, etc. |
 | `/mediainfo` | Display detailed metadata: codec, resolution, bitrate, duration, streams |
 
 </details>

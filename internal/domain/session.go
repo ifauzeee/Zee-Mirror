@@ -5,6 +5,7 @@ type YTDLPSession struct {
 	FileName string
 	Password string
 	Type     TaskType
+	Dests    []string
 	Zip      bool
 }
 

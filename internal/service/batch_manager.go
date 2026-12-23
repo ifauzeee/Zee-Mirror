@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/downloader"
+	apperrors "zee-mirror/internal/errors"
+	"zee-mirror/pkg/netguard"
 	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -125,6 +128,11 @@ func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
 		return
 	}
 
+	if err := s.CheckQuota(message.From.ID); err != nil {
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		return
+	}
+
 	options := parseBatchArguments(args)
 
 	if len(options.URLs) == 0 {
@@ -142,6 +150,10 @@ func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
 		for _, url := range options.URLs {
 			fileName := utils.GetFileNameFromURL(url)
 			task, err := s.TaskManager.CreateTask(TypeMirror, url, fileName, message.Chat.ID, 0, 0, message.From.ID, false, false, options.Password, "", 0, "", false)
+			if errors.Is(err, apperrors.ErrQuotaExceeded) {
+				s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+				break
+			}
 			if err != nil {
 				slog.Warn("Skipping batch sub-task", "url", url, "error", err)
 				continue
@@ -215,7 +227,6 @@ func (s *BotService) createBatchTask(name string, urls []string, chatID int64, m
 		ID:          batchID,
 		Name:        name,
 		URLs:        urls,
-		SubTasks:    make([]*Task, len(urls)),
 		Status:      StatusQueued,
 		ChatID:      chatID,
 		MessageID:   msgID,
@@ -230,7 +241,13 @@ func (s *BotService) createBatchTask(name string, urls []string, chatID int64, m
 	}
 
 	for i, url := range urls {
-		batch.SubTasks[i] = s.createBatchSubTask(batch, url, i)
+		// Every item counts, so a batch cannot be larger than what is left of the daily limit.
+		if err := s.CheckQuota(userID); err != nil {
+			batch.URLs = urls[:i]
+			s.HandleCreateTaskError(chatID, msgID, fmt.Errorf("%w, %d dari %d URL diproses", err, i, len(urls)))
+			break
+		}
+		batch.SubTasks = append(batch.SubTasks, s.createBatchSubTask(batch, url, i))
 	}
 
 	s.BatchManager.Mu.Lock()
@@ -428,6 +445,8 @@ func (s *BotService) downloadBatchItem(batch *BatchTask, task *Task) error {
 		"--console-log-level=notice",
 		"--allow-overwrite=true",
 		"--load-cookies=" + configPath,
+		"--all-proxy=" + netguard.ProxyURL(),
+		"--proxy-method=tunnel",
 	}
 
 	ctx, cancel := context.WithCancel(task.Ctx)
@@ -522,14 +541,14 @@ func (s *BotService) uploadBatchResults(batch *BatchTask) error {
 		uploadPath = batch.DownloadDir
 	}
 
-	remotePath := filepath.Join(s.TaskManager.RcloneDest, filepath.Base(uploadPath))
+	remotePath := filepath.Join(s.Config.Dest(), filepath.Base(uploadPath))
 	batch.RemotePath = remotePath
 
 	configPath := filepath.Join(s.Config.ConfigDir, "rclone.conf")
 	args := []string{
 		"copy",
 		uploadPath,
-		s.TaskManager.RcloneDest,
+		s.Config.Dest(),
 		"--config", configPath,
 		"--progress",
 		"--stats", "2s",
@@ -564,7 +583,7 @@ func (s *BotService) uploadBatchResults(batch *BatchTask) error {
 	linkArgs := []string{
 		"link",
 		"--config", configPath,
-		filepath.Join(s.TaskManager.RcloneDest, uploadName),
+		filepath.Join(s.Config.Dest(), uploadName),
 	}
 
 	linkCmd := execCommand(ctx, "rclone", linkArgs...)

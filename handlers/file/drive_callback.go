@@ -102,7 +102,7 @@ func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, file
 		return
 	}
 
-	targetPath := s.TaskManager.RcloneDest + "/" + fileName
+	targetPath := s.Config.Dest() + "/" + fileName
 	slog.Info("Attempting to delete drive file", "path", targetPath)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

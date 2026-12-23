@@ -24,7 +24,7 @@ func GetHelpMirror() string {
 	return service.HelpDetailMessage(
 		"📥 MIRROR",
 		"Upload file dari URL langsung ke Google Drive\\.\nFile akan disimpan di cloud storage tanpa menyimpan di server\\.",
-		"• `/mirror` atau `/m` <URL\\> ─ Download dan upload ke Drive\n• Reply ke file dengan `/mirror`\n\n⚙️ *FLAGS OPSIONAL*\n• `\\-n <nama\\>` ─ Rename file\n• `\\-z` ─ Zip file sebelum upload\n• `\\-uz` ─ Unzip setelah download\n• `\\-p <pass\\>` ─ Password zip/unzip",
+		"• `/mirror` atau `/m` <URL\\> ─ Download dan upload ke Drive\n• Reply ke file dengan `/mirror`\n\n⚙️ *FLAGS OPSIONAL*\n• `\\-n <nama\\>` ─ Rename file\n• `\\-z` ─ Zip file sebelum upload\n• `\\-uz` ─ Unzip setelah download\n• `\\-p <pass\\>` ─ Password zip/unzip\n• `remote:/folder` ─ Tujuan upload",
 		"`/mirror https://example\\.com/file\\.zip`\n`/mirror \\-n \"My File\\.zip\" https://example\\.com/file\\.zip`\n`/mirror \\-z https://example\\.com/folder`\n`/mirror \\-uz \\-p secret https://file\\.rar`",
 		"",
 	)
@@ -284,8 +284,8 @@ func GetHelpSubtitle() string {
 	return service.HelpDetailMessage(
 		"💬 SOFT-SUB (SUBTITLE)",
 		"Embed subtitle track ke dalam container video \\(Soft-sub\\)\\.\nSubtitle bisa di-on/off saat nonton.",
-		"1\\. Kirim subtitle \\(\\.srt/\\.vtt\\)\n2\\. Reply ke video dengan `/subtitle`",
-		"Reply ke video lalu ketik `/subtitle`",
+		"1\\. Reply ke video dengan mengirim file subtitle \\(\\.srt/\\.ass/\\.vtt\\)\n2\\. Isi caption file itu dengan `/subtitle`",
+		"Kirim `film\\.srt` sebagai reply ke video, caption `/subtitle`",
 		"",
 	)
 }
@@ -294,8 +294,8 @@ func GetHelpHardsub() string {
 	return service.HelpDetailMessage(
 		"🔥 HARD-SUB (BURN SUBTITLE)",
 		"Membakar subtitle permanen ke dalam gambar video \\(Hard-sub\\)\\.\nSubtitle akan menempel selamanya di video dan tidak bisa dimatikan.",
-		"1\\. Kirim subtitle \\(\\.srt/\\.ssa/\\.ass\\)\n2\\. Reply ke video dengan `/hardsub`",
-		"Reply ke video lalu ketik `/hardsub`",
+		"1\\. Reply ke video dengan mengirim file subtitle \\(\\.srt/\\.ssa/\\.ass\\)\n2\\. Isi caption file itu dengan `/hardsub`",
+		"Kirim `film\\.srt` sebagai reply ke video, caption `/hardsub`",
 		"⚠️ *INFO:* Proses ini memakan waktu lama karena bot harus melakukan re-encoding video.",
 	)
 }

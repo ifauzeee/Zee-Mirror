@@ -50,6 +50,11 @@ func HandleSchedule(s *service.BotService, message *tgbotapi.Message, args strin
 		scheduledAt = scheduledAt.Add(24 * time.Hour)
 	}
 
+	quality := ""
+	if taskType == "video" {
+		quality = s.Settings.Quality()
+	}
+
 	st := domain.ScheduledTask{
 		ID:          uuid.New().String(),
 		TaskType:    taskType,
@@ -60,7 +65,7 @@ func HandleSchedule(s *service.BotService, message *tgbotapi.Message, args strin
 		Zip:         taskType == "zip",
 		Unzip:       taskType == "unzip",
 		Password:    "",
-		Quality:     "",
+		Quality:     quality,
 		ScheduledAt: scheduledAt.UTC().Format(time.RFC3339),
 		Status:      "pending",
 	}

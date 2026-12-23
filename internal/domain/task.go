@@ -62,7 +62,6 @@ type Task struct {
 	Dest2             string
 	RemoteURL         string
 	TelegramFileID    string
-	TelegramFilePath  string
 	NotifyURL         string
 	Error             string
 	Password          string
@@ -152,23 +151,22 @@ type DailyStats struct {
 }
 
 type TaskSnapshot struct {
-	CreatedAt        time.Time  `json:"createdAt"`
-	StartedAt        time.Time  `json:"startedAt"`
-	CompletedAt      time.Time  `json:"completedAt"`
-	Status           TaskStatus `json:"status"`
-	ID               string     `json:"id"`
-	GID              string     `json:"gid"`
-	URL              string     `json:"url"`
-	FileName         string     `json:"fileName"`
-	LocalPath        string     `json:"localPath"`
-	RemotePath       string     `json:"remotePath"`
-	Dest             string     `json:"dest,omitempty"`
-	Dest2            string     `json:"dest2,omitempty"`
-	RemoteURL        string     `json:"remoteURL"`
-	TelegramFileID   string     `json:"telegramFileID,omitempty"`
-	TelegramFilePath string     `json:"telegramFilePath,omitempty"`
-	NotifyURL        string     `json:"-"`
-	Error            string     `json:"error"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	StartedAt      time.Time  `json:"startedAt"`
+	CompletedAt    time.Time  `json:"completedAt"`
+	Status         TaskStatus `json:"status"`
+	ID             string     `json:"id"`
+	GID            string     `json:"gid"`
+	URL            string     `json:"url"`
+	FileName       string     `json:"fileName"`
+	LocalPath      string     `json:"localPath"`
+	RemotePath     string     `json:"remotePath"`
+	Dest           string     `json:"dest,omitempty"`
+	Dest2          string     `json:"dest2,omitempty"`
+	RemoteURL      string     `json:"remoteURL"`
+	TelegramFileID string     `json:"telegramFileID,omitempty"`
+	NotifyURL      string     `json:"-"`
+	Error          string     `json:"error"`
 	// #nosec G117 -- archive password must never leave the server via API/websocket JSON
 	Password          string        `json:"-"`
 	Quality           string        `json:"quality"`
@@ -214,7 +212,6 @@ func (t *Task) GetSnapshot() TaskSnapshot {
 		Dest2:             t.Dest2,
 		RemoteURL:         t.RemoteURL,
 		TelegramFileID:    t.TelegramFileID,
-		TelegramFilePath:  t.TelegramFilePath,
 		NotifyURL:         t.NotifyURL,
 		TotalSize:         t.TotalSize,
 		DownloadedSize:    t.DownloadedSize,
