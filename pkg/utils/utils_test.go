@@ -3,11 +3,14 @@ package utils
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
 	"time"
+	"zee-mirror/pkg/netguard"
 )
 
 func TestFormatBytes(t *testing.T) {
@@ -530,6 +533,10 @@ func TestGetFallbackFileName(t *testing.T) {
 }
 
 func TestResolveFileName(t *testing.T) {
+	blocked := netguard.Blocked
+	netguard.Blocked = func(netip.Addr) bool { return false }
+	t.Cleanup(func() { netguard.Blocked = blocked })
+
 	t.Run("content disposition wins", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Disposition", `attachment; filename="Report Q3.pdf"`)

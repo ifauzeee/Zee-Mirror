@@ -209,3 +209,25 @@ func TestUpload_StatsLinesIgnoreLogLevel(t *testing.T) {
 		t.Fatalf("stats would be hidden and the watchdog would kill the upload: %v", uploadArgs)
 	}
 }
+
+func TestUpload_Destination(t *testing.T) {
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = fakeTool(0, "http://fake.link\n", statsLine)
+
+	r, task := testUploader(t)
+	upload := func(want string) {
+		t.Helper()
+		if err := r.Upload(context.Background(), task, func(ProgressUpdate) {}); err != nil {
+			t.Fatal(err)
+		}
+		if task.RemotePath != want {
+			t.Errorf("RemotePath = %q, want %q", task.RemotePath, want)
+		}
+	}
+	upload("gdrive:/MirrorBot/movie.mkv")
+	r.cfg.SetDest("s3:/New")
+	upload("s3:/New/movie.mkv")
+	task.Dest = "gdrive:/Chosen"
+	upload("gdrive:/Chosen/movie.mkv")
+}

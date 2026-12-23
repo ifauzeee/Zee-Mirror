@@ -39,52 +39,6 @@ func (s *BotService) processTask(task *Task) {
 		defer s.startCheckpoints(task)()
 	}
 
-	if (task.Type == TypeMirror || task.Type == TypeLeech) && strings.HasPrefix(url, "tgfileid://") {
-		fileID := strings.TrimPrefix(url, "tgfileid://")
-		slog.Info("Resolving Telegram FileID in background", "taskID", task.ID, "fileID", fileID)
-
-		task.SetStatus(StatusFetching)
-		s.updateTaskStatus(task)
-
-		tgFile, isOfficial, err := s.GetFileWithFallback(fileID)
-		if err != nil {
-			task.SetError(fmt.Sprintf("Failed to resolve Telegram file: %v", err))
-			s.updateTaskStatus(task)
-			return
-		}
-
-		var fileURL string
-		if filepath.IsAbs(tgFile.FilePath) {
-			if _, errStat := os.Stat(tgFile.FilePath); errStat == nil {
-				slog.Info("Local TG file detected (Direct path)", "taskID", task.ID, "path", tgFile.FilePath)
-				fileURL = "file://" + tgFile.FilePath
-			}
-
-			if fileURL == "" {
-				translatedPath := strings.Replace(tgFile.FilePath, "/var/lib/telegram-bot-api", s.Config.DownloadDir, 1)
-				if _, errStat := os.Stat(translatedPath); errStat == nil {
-					slog.Info("Local TG file detected (Translated path)", "taskID", task.ID, "path", translatedPath)
-					fileURL = "file://" + translatedPath
-				}
-			}
-		}
-
-		if fileURL == "" {
-			fileURL = s.GetFileLink(tgFile, isOfficial)
-		}
-
-		task.Update(func() {
-			task.URL = fileURL
-			if task.TotalSize == 0 {
-				task.TotalSize = int64(tgFile.FileSize)
-			}
-		})
-
-		_ = task.SaveToDB()
-		s.updateTaskStatus(task)
-		url = fileURL
-	}
-
 	if task.Type == TypeMirror || task.Type == TypeLeech {
 		if engine, name, ok := registry.SuggestDownloadEngine(url, s.Config); ok {
 			slog.Info("Using plugin for link", "taskID", task.ID, "engine", name)
@@ -159,8 +113,12 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 		return
 	}
 
-	if strings.HasPrefix(task.URL, "file://") && task.Type != TypeTorrent {
-		s.HandleLocalFileDownload(task, outputDir)
+	if fileID, ok := strings.CutPrefix(task.URL, "tgfileid://"); ok {
+		s.downloadTelegramTask(task, fileID, outputDir)
+		return
+	}
+	if path, ok := strings.CutPrefix(task.URL, "file://"); ok && task.Type != TypeTorrent {
+		s.HandleLocalFileDownload(task, path, outputDir)
 		return
 	}
 

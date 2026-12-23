@@ -39,8 +39,13 @@ func HandleYTDLP(s *service.BotService, message *tgbotapi.Message, args string) 
 		return
 	}
 
+	dests, ok := destsFrom(args)
+	if !ok {
+		s.Reply(message, invalidDestMessage)
+		return
+	}
 	if isYTDLPPlaylist(url) {
-		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, service.TypeYTDLP)
+		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, dests, service.TypeYTDLP)
 		return
 	}
 
@@ -67,20 +72,28 @@ func HandleYTDLPLeech(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
+	dests, ok := destsFrom(args)
+	if !ok {
+		s.Reply(message, invalidDestMessage)
+		return
+	}
 	if isYTDLPPlaylist(url) {
-		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, service.TypeYTDLPLeech)
+		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, dests, service.TypeYTDLPLeech)
 		return
 	}
 
 	handleYTDLPGeneric(s, message, args, service.TypeYTDLPLeech)
 }
 
-func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, GetErrorMessage("QUOTA EXCEEDED", err.Error()))
-		return
+// defaultQuality fills in the quality from /settings if the user did not choose one.
+func defaultQuality(s *service.BotService, quality string) string {
+	if quality == "" {
+		return s.Settings.Quality()
 	}
+	return quality
+}
 
+func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
 	url, zip, _, password, quality, name, subs, hardsub := utils.ParseFlags(args)
 	if url == "" {
 		url = utils.ExtractURLFromText(args)
@@ -104,10 +117,18 @@ func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args s
 		return
 	}
 
-	if quality == "" && (strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be")) {
-		showYTDLPQualityMenu(s, message, url, name, zip, password, taskType)
+	dests, ok := destsFrom(args)
+	if !ok {
+		s.Reply(message, invalidDestMessage)
 		return
 	}
+
+	if quality == "" && (strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be")) {
+		showYTDLPQualityMenu(s, message, url, name, zip, password, dests, taskType)
+		return
+	}
+
+	quality = defaultQuality(s, quality)
 
 	replyID := 0
 	if message.ReplyToMessage != nil {
@@ -116,7 +137,7 @@ func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args s
 
 	fileName := name
 
-	task, err := s.TaskManager.CreateTask(taskType, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, false, password, quality, 0, subs, hardsub)
+	task, err := s.TaskManager.CreateTask(taskType, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, false, password, quality, 0, subs, hardsub, dests...)
 	if err != nil {
 		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 		return
@@ -146,7 +167,7 @@ func isYTDLPPlaylist(rawURL string) bool {
 	return false
 }
 
-func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password string, taskType service.TaskType) {
+func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password string, dests []string, taskType service.TaskType) {
 	lang := s.GetUserLanguage(message.From.ID)
 	if isYTDLPPlaylist(url) {
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_playlist_error"))
@@ -171,7 +192,7 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url,
 
 	sortedHeights := getSortedHeights(resMap)
 
-	sessionID := createYTDLPSession(s, url, name, zip, password, taskType)
+	sessionID := createYTDLPSession(s, url, name, zip, password, dests, taskType)
 	keyboard := buildYTDLPKeyboard(sortedHeights, resMap, sessionID)
 
 	text := i18n.T(lang, "ytdlp_select_quality")
@@ -196,7 +217,7 @@ func getSortedHeights(resMap map[int]downloader.FormatInfo) []int {
 	return heights
 }
 
-func createYTDLPSession(s *service.BotService, url, name string, zip bool, password string, taskType service.TaskType) string {
+func createYTDLPSession(s *service.BotService, url, name string, zip bool, password string, dests []string, taskType service.TaskType) string {
 	sessionID := uuid.New().String()[:12]
 	s.TaskManager.Mu.Lock()
 	defer s.TaskManager.Mu.Unlock()
@@ -205,6 +226,7 @@ func createYTDLPSession(s *service.BotService, url, name string, zip bool, passw
 		FileName: name,
 		Zip:      zip,
 		Password: password,
+		Dests:    dests,
 		Type:     taskType,
 	}
 	return sessionID
@@ -271,12 +293,7 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	}
 	fileName := session.FileName
 
-	if err := s.CheckQuota(callback.From.ID); err != nil {
-		_, _ = s.Send(tgbotapi.NewMessage(callback.Message.Chat.ID, GetErrorMessage("QUOTA EXCEEDED", err.Error())))
-		return
-	}
-
-	task, err := s.TaskManager.CreateTask(session.Type, session.URL, fileName, callback.Message.Chat.ID, callback.Message.MessageID, replyID, callback.From.ID, session.Zip, false, session.Password, quality, 0, "", false)
+	task, err := s.TaskManager.CreateTask(session.Type, session.URL, fileName, callback.Message.Chat.ID, callback.Message.MessageID, replyID, callback.From.ID, session.Zip, false, session.Password, quality, 0, "", false, session.Dests...)
 	if err != nil {
 		s.HandleCreateTaskError(callback.Message.Chat.ID, callback.Message.MessageID, err)
 		return
@@ -285,7 +302,7 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	slog.Info("YTDLP task created from callback", "taskID", task.ID, "type", session.Type, "quality", quality)
 }
 
-func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password, quality, subs string, hardsub bool, taskType service.TaskType) {
+func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password, quality, subs string, hardsub bool, dests []string, taskType service.TaskType) {
 	lang := s.GetUserLanguage(message.From.ID)
 	statusMsg, _ := s.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
 
@@ -307,10 +324,10 @@ func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, url, 
 	totalItems := len(metadata.Entries)
 	s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, fmt.Sprintf("✅ *Playlist Diterima*\n\n🏷️ *Judul:* %s\n📦 *Jumlah Item:* %d\n\nSedang memproses item playlist\\.\\.\\.", utils.EscapeMarkdownV2(metadata.Title), totalItems))
 
-	go handlePlaylistDownload(s, message, metadata, name, zip, password, quality, subs, hardsub, taskType)
+	go handlePlaylistDownload(s, message, metadata, name, zip, password, quality, subs, hardsub, dests, taskType)
 }
 
-func handlePlaylistDownload(s *service.BotService, message *tgbotapi.Message, metadata *downloader.PlaylistMetadata, name string, _ bool, _, _, _ string, _ bool, taskType service.TaskType) {
+func handlePlaylistDownload(s *service.BotService, message *tgbotapi.Message, metadata *downloader.PlaylistMetadata, name string, _ bool, _, quality, _ string, _ bool, dests []string, taskType service.TaskType) {
 	parentTask, err := s.TaskManager.CreatePlaylistParentTask(
 		metadata.Title,
 		metadata.Entries[0].URL,
@@ -318,9 +335,10 @@ func handlePlaylistDownload(s *service.BotService, message *tgbotapi.Message, me
 		message.MessageID,
 		message.From.ID,
 		len(metadata.Entries),
+		dests...,
 	)
 	if err != nil {
-		slog.Error("Failed to create playlist parent task", "error", err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 		return
 	}
 
@@ -352,10 +370,12 @@ func handlePlaylistDownload(s *service.BotService, message *tgbotapi.Message, me
 			i+1,
 			len(metadata.Entries),
 			taskType,
+			defaultQuality(s, quality),
 		)
 		if err != nil {
-			slog.Error("Failed to create playlist sub-task", "index", i+1, "error", err)
-			continue
+			// The daily limit is reached, so the remaining videos would fail too.
+			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+			return
 		}
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		time.Sleep(2 * time.Second)

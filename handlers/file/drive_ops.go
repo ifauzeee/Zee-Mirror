@@ -35,7 +35,7 @@ func HandleDriveMkdir(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
-	folderPath := s.TaskManager.RcloneDest + "/" + args
+	folderPath := s.Config.Dest() + "/" + args
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -62,7 +62,7 @@ func HandleDriveDelete(s *service.BotService, message *tgbotapi.Message, args st
 		return
 	}
 
-	targetPath := s.TaskManager.RcloneDest + "/" + args
+	targetPath := s.Config.Dest() + "/" + args
 
 	msg := tgbotapi.NewMessage(message.Chat.ID,
 		fmt.Sprintf("⚠️ *Konfirmasi Hapus*\n\nAnda yakin ingin menghapus:\n📁 `%s`\\?",
@@ -83,8 +83,8 @@ func HandleDriveMove(s *service.BotService, message *tgbotapi.Message, args stri
 		return
 	}
 
-	source := s.TaskManager.RcloneDest + "/" + parts[0]
-	dest := s.TaskManager.RcloneDest + "/" + parts[1]
+	source := s.Config.Dest() + "/" + parts[0]
+	dest := s.Config.Dest() + "/" + parts[1]
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -116,7 +116,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
-	targetPath := s.TaskManager.RcloneDest + "/" + args
+	targetPath := s.Config.Dest() + "/" + args
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🔗 *Generating share link\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -125,7 +125,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 	var link string
 	if s.Config.IndexURL != "" {
 		targetPathSlash := strings.ReplaceAll(targetPath, "\\", "/")
-		rcloneDestSlash := strings.ReplaceAll(s.TaskManager.RcloneDest, "\\", "/")
+		rcloneDestSlash := strings.ReplaceAll(s.Config.Dest(), "\\", "/")
 		rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
 
 		var relPath string
@@ -192,7 +192,7 @@ func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args st
 	defer cancel()
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-	searchPath := s.TaskManager.RcloneDest
+	searchPath := s.Config.Dest()
 
 	slog.Info("Searching drive", "query", args, "path", searchPath)
 

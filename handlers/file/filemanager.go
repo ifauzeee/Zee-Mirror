@@ -29,7 +29,7 @@ func HandleDriveList(s *service.BotService, message *tgbotapi.Message, args stri
 
 	fullPath, relPath := resolveDrivePath(s, args)
 	slog.Debug("Listing drive path", "fullPath", fullPath)
-	base := strings.TrimSuffix(s.TaskManager.RcloneDest, "/")
+	base := strings.TrimSuffix(s.Config.Dest(), "/")
 	if hasParentRef(args) || (!insideFolder(fullPath, base) && !s.IsAdmin(message.From.ID)) {
 		denyAccess(s, message)
 		return
@@ -61,12 +61,12 @@ func insideFolder(path, base string) bool {
 }
 
 func resolveDrivePath(s *service.BotService, args string) (string, string) {
-	basePath := strings.TrimSuffix(s.TaskManager.RcloneDest, "/")
+	basePath := strings.TrimSuffix(s.Config.Dest(), "/")
 	fullPath := basePath
 
 	if args != "" {
 		if strings.HasPrefix(args, "/") {
-			remoteName := strings.Split(s.TaskManager.RcloneDest, ":")[0]
+			remoteName := strings.Split(s.Config.Dest(), ":")[0]
 			fullPath = remoteName + ":" + args
 		} else {
 			fullPath = basePath + "/" + strings.TrimPrefix(args, "/")
@@ -75,8 +75,8 @@ func resolveDrivePath(s *service.BotService, args string) (string, string) {
 	fullPath = strings.TrimSuffix(fullPath, "/")
 
 	baseRel := ""
-	if strings.Contains(s.TaskManager.RcloneDest, ":") {
-		parts := strings.SplitN(s.TaskManager.RcloneDest, ":", 2)
+	if strings.Contains(s.Config.Dest(), ":") {
+		parts := strings.SplitN(s.Config.Dest(), ":", 2)
 		if len(parts) > 1 {
 			baseRel = strings.Trim(parts[1], "/")
 		}

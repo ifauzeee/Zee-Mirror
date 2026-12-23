@@ -43,11 +43,6 @@ type VikingErrorResponse struct {
 }
 
 func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.reply(message, GetErrorMessage("QUOTA EXCEEDED", err.Error()))
-		return
-	}
-
 	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	var fileName string
 

@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 // taskDirRe matches task IDs ("1a2b3c4d5e6f", before "1a2b3c4d-5e6") and playlist sub-task
-// IDs ("<id>_<n>"), which are also their folder names under DownloadDir.
-var taskDirRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{3}|[0-9a-f]{4})(_\d+)?$`)
+// IDs ("<id>_<n>"), which are also their folder names under DownloadDir. Files for media commands and
+// torrents sent to the bot are in "media_<id>".
+var taskDirRe = regexp.MustCompile(`^(media_)?[0-9a-f]{8}(-[0-9a-f]{3}|[0-9a-f]{4})(_\d+)?$`)
 
 // IsTaskDirName reports whether a top-level DownloadDir entry was created by a task
 // or batch. Anything else (dashboard uploads, Bot API data) is not ours to delete.
@@ -55,7 +57,7 @@ func (s *BotService) performDiskCleanup() {
 		if info.ModTime().Before(cutoff) {
 			path := filepath.Join(s.Config.DownloadDir, entry.Name())
 
-			if s.TaskManager.GetTask(entry.Name()) != nil {
+			if s.TaskManager.GetTask(entry.Name()) != nil || s.usedByTask(entry.Name()) {
 				continue
 			}
 
@@ -67,6 +69,14 @@ func (s *BotService) performDiskCleanup() {
 	if usage := s.GetDiskUsage(); usage > 90 {
 		slog.Warn("Disk usage critical", "usage", usage)
 	}
+}
+
+// usedByTask reports whether a waiting or running task still reads from this folder.
+func (s *BotService) usedByTask(folder string) bool {
+	return slices.ContainsFunc(s.TaskManager.GetActiveTasks(), func(t *Task) (used bool) {
+		t.Read(func() { used = strings.Contains(filepath.ToSlash(t.URL), "/"+folder+"/") })
+		return used
+	})
 }
 
 func (s *BotService) GetDiskUsage() float64 {

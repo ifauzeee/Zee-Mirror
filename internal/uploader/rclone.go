@@ -79,7 +79,10 @@ func (r *RcloneUploader) Upload(ctx context.Context, task *domain.Task, onProgre
 		}
 	}
 
-	remoteDest := r.cfg.RcloneDest
+	remoteDest := r.cfg.Dest()
+	if task.Dest != "" {
+		remoteDest = task.Dest
+	}
 	if r.cfg.SmartAutoOrganization {
 		if subFolder := organizer.GetTargetFolder(task.FileName); subFolder != "" {
 			remoteDest = filepath.Join(remoteDest, subFolder)
@@ -319,7 +322,7 @@ func (r *RcloneUploader) UploadToCustomDest(ctx context.Context, content io.Read
 func (r *RcloneUploader) GenerateRcloneLink(ctx context.Context, task *domain.Task, configPath string, isDirUpload bool) {
 	currentRemotePath := task.RemotePath
 	if currentRemotePath == "" {
-		currentRemotePath = filepath.Join(r.cfg.RcloneDest, task.FileName)
+		currentRemotePath = filepath.Join(r.cfg.Dest(), task.FileName)
 	}
 
 	currentRemotePath = strings.ReplaceAll(currentRemotePath, "\\", "/")
@@ -535,7 +538,7 @@ func (r *RcloneUploader) generateIDBasedIndexURL(ctx context.Context, task *doma
 
 func (r *RcloneUploader) generatePathBasedIndexURL(task *domain.Task, currentRemotePath string) bool {
 	remotePathSlash := strings.ReplaceAll(currentRemotePath, "\\", "/")
-	rcloneDestSlash := strings.ReplaceAll(r.cfg.RcloneDest, "\\", "/")
+	rcloneDestSlash := strings.ReplaceAll(r.cfg.Dest(), "\\", "/")
 	rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
 
 	var relPath string

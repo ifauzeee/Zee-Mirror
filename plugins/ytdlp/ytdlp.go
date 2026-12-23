@@ -14,6 +14,7 @@ import (
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/downloader"
 	"zee-mirror/internal/parser"
+	"zee-mirror/pkg/netguard"
 	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/registry"
 )
@@ -211,7 +212,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	}
 
 	args := e.buildYTDLPArgs(task, outputDir)
-	cmd := execCommand(ctx, "yt-dlp", args...)
+	cmd := execCommand(ctx, "yt-dlp", append([]string{"--proxy", netguard.ProxyURL()}, args...)...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -386,7 +387,7 @@ func (e *Engine) buildYTDLPArgs(task *domain.Task, outputDir string) []string {
 			args = append(args, "-f", "bestaudio/best")
 			args = append(args, "-x", "--audio-format", "mp3", "--audio-quality", "4")
 		} else {
-			format := fmt.Sprintf("bestvideo[height<=?%[1]s]+bestaudio/best[height<=?%[1]s]/best[height<=?%[1]s]", task.Quality)
+			format := fmt.Sprintf("bestvideo[height<=?%[1]s]+bestaudio/best[height<=?%[1]s]/best[height<=?%[1]s]", strings.TrimSuffix(task.Quality, "p"))
 			args = append(args, "-f", format)
 		}
 	}
@@ -463,7 +464,7 @@ func (e *Engine) parseProgress(stdout interface{}, onProgress func(downloader.Pr
 	}
 }
 func (e *Engine) runYTDLP(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := execCommand(ctx, "yt-dlp", args...)
+	cmd := execCommand(ctx, "yt-dlp", append([]string{"--proxy", netguard.ProxyURL()}, args...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

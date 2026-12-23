@@ -74,6 +74,10 @@ func (r *Router) HandleMessage(msg *tgbotapi.Message) {
 	if r.service != nil && msg.From != nil {
 		r.service.SyncUser(msg.From)
 	}
+	// Subtitle commands are the caption of the subtitle file, sent as a reply to the video.
+	if msg.Document != nil && msg.ReplyToMessage != nil && msg.Text == "" {
+		msg.Text, msg.Entities = msg.Caption, msg.CaptionEntities
+	}
 	if msg.IsCommand() {
 		username := "unknown"
 		if msg.From != nil {

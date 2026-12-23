@@ -191,7 +191,7 @@ func handleStoragesFromCallback(s *service.BotService, callback *tgbotapi.Callba
 	}
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2(s.TaskManager.RcloneDest) + "`\n\n")
+	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2(s.Config.Dest()) + "`\n\n")
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -210,7 +210,7 @@ func handleSystemFromCallback(s *service.BotService, callback *tgbotapi.Callback
 }
 
 func handleDriveListFromCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
-	basePath := strings.TrimSuffix(s.TaskManager.RcloneDest, "/")
+	basePath := strings.TrimSuffix(s.Config.Dest(), "/")
 	path := basePath
 
 	loadingMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, "🔍 *Memuat daftar file\\.\\.\\.*")

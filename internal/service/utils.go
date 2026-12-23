@@ -101,18 +101,6 @@ func (s *BotService) GetFileFromMessage(message *tgbotapi.Message) (fileID, file
 	return "", ""
 }
 
-func (s *BotService) DownloadFile(url, destPath string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-
-	cmd := execCommand(ctx, "curl", "-L", "-o", destPath, url)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%w: curl failed: %v\nOutput: %s", domain.ErrExternal, err, string(output))
-	}
-	return nil
-}
-
 func (s *BotService) GetFileLink(file tgbotapi.File, isOfficial bool) string {
 	if s.Config.TelegramAPI != "" && !isOfficial {
 		apiFormat := s.Config.TelegramAPI

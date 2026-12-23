@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"zee-mirror/internal/config"
+	"zee-mirror/pkg/utils"
 
 	"github.com/getsentry/sentry-go"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -38,7 +39,13 @@ func setupLogger(cfg *config.Config) {
 		level = slog.LevelInfo
 	}
 
-	opts := &slog.HandlerOptions{Level: level}
+	opts := &slog.HandlerOptions{Level: level, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		text := a.Value.String()
+		if redacted := utils.RedactToken(text); redacted != text {
+			return slog.String(a.Key, redacted)
+		}
+		return a
+	}}
 
 	var handler slog.Handler
 	if strings.ToLower(cfg.LogFormat) == "json" {

@@ -30,6 +30,20 @@ func NewSettings() *Settings {
 	}
 }
 
+// Mode is what the bot does with a magnet link sent without a command.
+func (s *Settings) Mode() string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	return s.DefaultMode
+}
+
+// Quality is the yt-dlp quality used when a command does not name one.
+func (s *Settings) Quality() string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	return s.YTDLPQuality
+}
+
 func (s *BotService) HandleSettings(message *tgbotapi.Message) {
 	text := s.formatSettingsMessage(message.From.ID)
 	keyboard := s.getSettingsKeyboard(message.From.ID)

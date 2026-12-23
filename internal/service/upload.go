@@ -87,7 +87,7 @@ func (s *BotService) UploadToTelegram(task *Task) error {
 	}
 	metrics.UploadDuration.WithLabelValues("telegram", "success").Observe(time.Since(startTime).Seconds())
 
-	var fileID, tgFilePath string
+	var fileID string
 	switch {
 	case sentMsg.Document != nil:
 		fileID = sentMsg.Document.FileID
@@ -102,15 +102,8 @@ func (s *BotService) UploadToTelegram(task *Task) error {
 			fileID = sentMsg.Photo[0].FileID
 		}
 	}
-	if fileID != "" {
-		if tgFile, err := s.Bot.GetFile(tgbotapi.FileConfig{FileID: fileID}); err == nil {
-			tgFilePath = tgFile.FilePath
-		} else {
-			slog.Warn("Failed to get Telegram file path", "error", err, "fileID", fileID)
-		}
-	}
 
-	task.CompleteTelegramUpload(sentMsg.MessageID, info.Size(), fileID, tgFilePath)
+	task.CompleteTelegramUpload(sentMsg.MessageID, info.Size(), fileID)
 
 	return nil
 }

@@ -233,14 +233,13 @@ func TestSetProgress(t *testing.T) {
 
 func TestCompleteTelegramUpload(t *testing.T) {
 	task := newTestTask("t1", "g1", StatusUploading, time.Now())
-	task.CompleteTelegramUpload(42, 999, "fid", "fpath")
+	task.CompleteTelegramUpload(42, 999, "fid")
 
 	assert.Equal(t, 42, task.ResultMessageID)
 	assert.InDelta(t, 100, task.Progress, 0.001)
 	assert.Equal(t, int64(999), task.UploadedSize)
 	assert.Equal(t, "telegram", task.RemotePath)
 	assert.Equal(t, "fid", task.TelegramFileID)
-	assert.Equal(t, "fpath", task.TelegramFilePath)
 }
 
 func TestUpdateFromProgressUpdate(t *testing.T) {

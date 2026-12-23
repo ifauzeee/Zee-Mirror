@@ -91,6 +91,10 @@ func (s *Scheduler) executeScheduled(ctx context.Context, st domain.ScheduledTas
 		return s.fail(ctx, st, fmt.Errorf("%w: unknown schedule type %q", domain.ErrInvalidInput, st.TaskType))
 	}
 
+	if quality == "" {
+		quality = st.Quality
+	}
+
 	task, err := s.manager.CreateTask(
 		taskType,
 		st.URL,

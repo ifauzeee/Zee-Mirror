@@ -20,7 +20,7 @@ func TestCreateTask_NameStaysInTaskFolder(t *testing.T) {
 	require.Equal(t, ".._.._config_rclone.conf", task.FileName)
 	require.Equal(t, task.FileName, task.OrigFileName)
 
-	sub, err := tm.CreatePlaylistSubTask(task, "https://example.com/b", "../x", 1, 1, service.TypeYTDLP)
+	sub, err := tm.CreatePlaylistSubTask(task, "https://example.com/b", "../x", 1, 1, service.TypeYTDLP, "")
 	require.NoError(t, err)
 	require.Equal(t, ".._x", sub.FileName)
 }

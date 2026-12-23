@@ -15,7 +15,7 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileID, fileName string, fileSize int64, taskType TaskType, zip, unzip bool, password, quality string) {
+func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileID, fileName string, fileSize int64, taskType TaskType, zip, unzip bool, password, quality string, dests ...string) {
 	if strings.HasSuffix(strings.ToLower(fileName), ".torrent") {
 		taskType = TypeTorrent
 	}
@@ -27,7 +27,7 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 
 	if taskType != TypeTorrent {
 		taskURL := "tgfileid://" + fileID
-		task, err := s.TaskManager.CreateTask(taskType, taskURL, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, fileSize, "", false)
+		task, err := s.TaskManager.CreateTask(taskType, taskURL, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, fileSize, "", false, dests...)
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 			return
@@ -38,10 +38,10 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 		return
 	}
 
-	tgFile, isOfficial, err := s.GetFileWithFallback(fileID)
+	path, err := s.DownloadTelegramFile(fileID, fileName)
 	if err != nil {
-		slog.Error("Failed to get file from Telegram", "error", err, "fileID", fileID)
-		errText := err.Error()
+		errText := utils.RedactToken(err.Error())
+		slog.Error("Failed to get file from Telegram", "error", errText, "fileID", fileID)
 		lang := s.GetUserLanguage(message.From.ID)
 		msgText := fmt.Sprintf("❌ *Error:* %s", utils.EscapeMarkdownV2(errText))
 
@@ -55,71 +55,50 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 		return
 	}
 
-	if fileName == "cookies.txt" && message.From.ID == s.Config.OwnerID {
-		slog.Info("Cookies.txt upload detected from owner")
-		destPath := filepath.Join(s.Config.ConfigDir, "cookies.txt")
-
-		if filepath.IsAbs(tgFile.FilePath) {
-			translatedPath := strings.Replace(tgFile.FilePath, "/var/lib/telegram-bot-api", s.Config.DownloadDir, 1)
-			if copyErr := utils.CopyFile(translatedPath, destPath); copyErr == nil {
-				s.reply(message, "✅ *Cookies.txt Berhasil Diperbarui*")
-				return
-			}
-		}
-
-		if dlErr := utils.DownloadFile(tgFile.Link(s.Bot.Token), destPath); dlErr == nil {
-			s.reply(message, "✅ *Cookies.txt Berhasil Diperbarui*")
-			return
-		}
-	}
-
-	var fileURL string
-	if filepath.IsAbs(tgFile.FilePath) {
-		if _, errStat := os.Stat(tgFile.FilePath); errStat == nil {
-			slog.Info("Local TG file detected (Direct path)", "path", tgFile.FilePath)
-			fileURL = "file://" + tgFile.FilePath
-		} else {
-			slog.Warn("Local TG file path exists in metadata but not on disk", "path", tgFile.FilePath, "error", errStat)
-
-			translatedPath := strings.Replace(tgFile.FilePath, "/var/lib/telegram-bot-api", s.Config.DownloadDir, 1)
-			if _, errStat := os.Stat(translatedPath); errStat == nil {
-				slog.Info("Local TG file detected (Translated path)", "path", translatedPath)
-				fileURL = "file://" + translatedPath
-			} else {
-				slog.Warn("Translated path also not found", "path", translatedPath, "error", errStat)
-			}
-		}
-	}
-
-	if fileURL == "" {
-		fileURL = s.GetFileLink(tgFile, isOfficial)
-		if filepath.IsAbs(tgFile.FilePath) {
-			slog.Debug("Local TG file failed disk checks, falling back to HTTP",
-				"path", tgFile.FilePath,
-				"url", fileURL)
-		}
-	}
-
-	slog.Info("Telegram download initiated", "fileID", fileID, "filePath", tgFile.FilePath, "url", fileURL)
-
-	if taskType == TypeTorrent {
-		s.ShowTorrentSelectionMenu(message, fileURL, fileName, zip, unzip, password, replyID)
-		return
-	}
-
-	task, err := s.TaskManager.CreateTask(taskType, fileURL, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, int64(tgFile.FileSize), "", false)
-	if err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
-		return
-	}
-	s.HandleAutoDelete(task)
-	s.UpdateSharedDashboard(message.Chat.ID, true)
-	slog.Info("Telegram download task created", "taskID", task.ID, "type", taskType)
+	s.ShowTorrentSelectionMenu(message, "file://"+path, fileName, zip, unzip, password, replyID)
 }
 
-func (s *BotService) HandleLocalFileDownload(task *Task, outputDir string) {
-	sourcePath := strings.TrimPrefix(task.URL, "file://")
+// downloadTelegramTask fetches a file sent to the bot. The task keeps its tgfileid:// URL, because the
+// real link and the local path both contain the bot token.
+func (s *BotService) downloadTelegramTask(task *Task, fileID, outputDir string) {
+	task.SetStatus(StatusFetching)
+	s.updateTaskStatus(task)
 
+	file, localPath, link, err := s.resolveTelegramFile(fileID)
+	if err != nil {
+		task.SetError(fmt.Sprintf("Failed to resolve Telegram file: %v", err))
+		s.updateTaskStatus(task)
+		return
+	}
+	task.Update(func() {
+		if task.TotalSize == 0 {
+			task.TotalSize = int64(file.FileSize)
+		}
+	})
+	task.SetStatus(StatusDownloading)
+
+	if localPath != "" {
+		s.HandleLocalFileDownload(task, localPath, outputDir)
+		return
+	}
+
+	name := task.FileName
+	if name == "" || name == UnknownFile {
+		name = filepath.Base(file.FilePath)
+	}
+	if err := utils.DownloadFile(task.Ctx, link, filepath.Join(outputDir, name)); err != nil {
+		if s.TaskManager.IsShuttingDown() {
+			return
+		}
+		task.SetError(fmt.Sprintf("Failed to download Telegram file: %v", err))
+		s.updateTaskStatus(task)
+		s.cleanupTask(task)
+		return
+	}
+	s.HandlePostDownload(task, outputDir)
+}
+
+func (s *BotService) HandleLocalFileDownload(task *Task, sourcePath, outputDir string) {
 	var expectedSize int64
 	task.Read(func() {
 		expectedSize = task.TotalSize

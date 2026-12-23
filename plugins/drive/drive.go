@@ -18,6 +18,7 @@ import (
 	"zee-mirror/internal/config"
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/downloader"
+	"zee-mirror/pkg/netguard"
 	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/registry"
 )
@@ -53,7 +54,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	}
 
 	configPath := filepath.Join(e.Config.ConfigDir, "rclone.conf")
-	remoteName := strings.Split(e.Config.RcloneDest, ":")[0]
+	remoteName := strings.Split(e.Config.Dest(), ":")[0]
 
 	driveName, isDir, driveSize, err := GetDriveInfo(ctx, driveID, configPath, remoteName, isFolderHint, task.URL)
 	if err != nil {
@@ -330,9 +331,7 @@ func getDriveNameFromURL(urlStr string) string {
 		return ""
 	}
 
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-	}
+	client := netguard.Client(5 * time.Second)
 	resp, err := client.Get(urlStr)
 	if err != nil {
 		return ""

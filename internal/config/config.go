@@ -18,6 +18,7 @@ import (
 const defaultDashboardToken = "zee-mirror-secret" // #nosec G101 -- known public value that is rejected, not a real secret
 
 type Config struct {
+	dest                     atomic.Pointer[string]
 	RclonePacerBurst         string
 	RcloneTransfers          string
 	RcloneLogLevel           string
@@ -65,6 +66,16 @@ type Config struct {
 	UseWebhook               bool
 	TrustProxyHeaders        bool
 }
+
+// Dest is the current upload destination: the one from /setstorage, otherwise RCLONE_DEST.
+func (c *Config) Dest() string {
+	if d := c.dest.Load(); d != nil {
+		return *d
+	}
+	return c.RcloneDest
+}
+
+func (c *Config) SetDest(dest string) { c.dest.Store(&dest) }
 
 func LoadConfig() *Config {
 	cfg := &Config{
