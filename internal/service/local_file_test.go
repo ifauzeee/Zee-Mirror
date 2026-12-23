@@ -62,9 +62,7 @@ func TestDownloadTorrentFile_Limits(t *testing.T) {
 
 	require.Error(t, downloadTorrentFile(srv.URL, path), "private addresses are blocked")
 
-	old := netguard.Blocked
-	t.Cleanup(func() { netguard.Blocked = old })
-	netguard.Blocked = func(netip.Addr) bool { return false }
+	t.Cleanup(netguard.SetBlocked(func(netip.Addr) bool { return false }))
 	require.NoError(t, downloadTorrentFile(srv.URL, path))
 	require.NoError(t, os.Remove(path))
 	size = maxTorrentFile + 1

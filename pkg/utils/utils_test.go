@@ -537,9 +537,7 @@ func TestGetFallbackFileName(t *testing.T) {
 }
 
 func TestResolveFileName(t *testing.T) {
-	blocked := netguard.Blocked
-	netguard.Blocked = func(netip.Addr) bool { return false }
-	t.Cleanup(func() { netguard.Blocked = blocked })
+	t.Cleanup(netguard.SetBlocked(func(netip.Addr) bool { return false }))
 
 	t.Run("content disposition wins", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
