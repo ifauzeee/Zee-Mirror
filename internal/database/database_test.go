@@ -139,50 +139,6 @@ func TestTaskOperations(t *testing.T) {
 	}
 }
 
-func TestGetRecoverable(t *testing.T) {
-	db, tempDir := setupTestDB(t)
-	defer func() { _ = os.RemoveAll(tempDir) }()
-	defer func() { _ = db.Close() }()
-
-	ctx := context.Background()
-	now := time.Now().UTC()
-
-	tasks := []domain.TaskRecord{
-		{ID: "t1", Status: "downloading", CreatedAt: now.Add(-1 * time.Hour), Type: "mirror", ChatID: 1, UserID: 1},
-		{ID: "t2", Status: "queued", CreatedAt: now.Add(-2 * time.Hour), Type: "mirror", ChatID: 1, UserID: 1},
-		{ID: "t3", Status: "completed", CreatedAt: now.Add(-3 * time.Hour), Type: "mirror", ChatID: 1, UserID: 1},
-		{ID: "t4", Status: "downloading", CreatedAt: now.Add(-25 * time.Hour), Type: "mirror", ChatID: 1, UserID: 1},
-	}
-
-	for _, task := range tasks {
-		_ = db.Save(ctx, task)
-	}
-
-	recoverable, err := db.GetRecoverable(ctx)
-	if err != nil {
-		t.Errorf("GetRecoverable failed: %v", err)
-	}
-
-	if len(recoverable) != 2 {
-		t.Errorf("GetRecoverable got %d tasks, want 2 (t1 and t2)", len(recoverable))
-	}
-
-	foundT1 := false
-	foundT2 := false
-	for _, rt := range recoverable {
-		if rt.ID == "t1" {
-			foundT1 = true
-		}
-		if rt.ID == "t2" {
-			foundT2 = true
-		}
-	}
-
-	if !foundT1 || !foundT2 {
-		t.Errorf("GetRecoverable missed t1 or t2")
-	}
-}
-
 func TestSettingsOperations(t *testing.T) {
 	db, tempDir := setupTestDB(t)
 	defer func() { _ = os.RemoveAll(tempDir) }()
@@ -239,6 +195,44 @@ func TestSetNotifyURLByUser(t *testing.T) {
 	got, _ = db.GetTaskByID(ctx, "n1")
 	if got.NotifyURL != "https://hook.example/x" {
 		t.Errorf("Save overwrote notify_url: %q", got.NotifyURL)
+	}
+}
+
+func TestScheduledTasksAreRemovedWithTheirUserAndWithAge(t *testing.T) {
+	db, err := NewDB("sqlite", t.TempDir(), "", "../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	for id, user := range map[string]int64{"gone-user": 1, "kept": 2, "waiting-old": 2, "done-old": 2, "done-new": 2} {
+		st := domain.ScheduledTask{ID: id, UserID: user, TaskType: "mirror", URL: "https://example.com/a", ScheduledAt: time.Now().Format(time.RFC3339)}
+		if err = db.SaveScheduled(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"done-old", "done-new"} {
+		if err = db.MarkScheduledDone(ctx, id, "t"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE scheduled_tasks SET created_at = datetime('now', '-40 days') WHERE id LIKE '%-old'"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = db.Delete(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.DeleteOld(ctx, time.Now().AddDate(0, 0, -30).Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatal(err)
+	}
+
+	var left string
+	if err = db.QueryRowContext(ctx, "SELECT group_concat(id) FROM (SELECT id FROM scheduled_tasks ORDER BY id)").Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "done-new,kept,waiting-old" {
+		t.Errorf("left: %s", left)
 	}
 }
 

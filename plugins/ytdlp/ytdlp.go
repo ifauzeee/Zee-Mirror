@@ -196,11 +196,6 @@ func (e *Engine) GetPlaylistMetadata(ctx context.Context, url string) (*download
 	return &metadata, nil
 }
 
-func (e *Engine) IsPlaylist(url string) bool {
-	lower := strings.ToLower(url)
-	return strings.Contains(lower, "playlist") || strings.Contains(lower, "list=") || strings.Contains(lower, "/channel/") || strings.Contains(lower, "/user/") || strings.Contains(lower, "/c/") || strings.Contains(lower, "@")
-}
-
 func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir string, onProgress func(downloader.ProgressUpdate)) error {
 	if errDir := os.MkdirAll(outputDir, 0750); errDir != nil {
 		return &domain.StorageError{Path: outputDir, Err: errDir}
@@ -303,7 +298,7 @@ pick:
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.Remove(outputFile)
-		return fmt.Errorf("ffmpeg failed: %v, output: %s", err, string(out))
+		return fmt.Errorf("ffmpeg failed: %w, output: %s", err, string(out))
 	}
 
 	for _, f := range append(subFiles, subFile, videoFile) {

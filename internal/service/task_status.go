@@ -3,9 +3,9 @@ package service
 import (
 	"log/slog"
 	"os"
-	"strings"
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/organizer"
+	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -47,7 +47,7 @@ func (s *BotService) updateTaskStatus(task *Task) {
 
 func (s *BotService) sendVideoWithThumbnail(task *Task, text string) bool {
 	snapshot := task.GetSnapshot()
-	if thumb, err := GenerateThumbnail(task.Ctx, snapshot.LocalPath, s.TaskManager.DownloadDir); err == nil {
+	if thumb, err := GenerateThumbnail(task.Ctx, snapshot.LocalPath, s.TaskManager.DownloadDir, 1280); err == nil {
 		photo := tgbotapi.NewPhoto(snapshot.ChatID, tgbotapi.FilePath(thumb))
 		photo.Caption = text
 		photo.ParseMode = MarkdownV2
@@ -79,16 +79,7 @@ func (s *BotService) buildCompletionKeyboard(snapshot domain.TaskSnapshot) *tgbo
 	}
 
 	if s.Config.IndexURL != "" {
-		remotePath := strings.ReplaceAll(snapshot.RemotePath, "\\", "/")
-		rcloneDest := strings.TrimRight(strings.ReplaceAll(s.Config.Dest(), "\\", "/"), "/")
-		relPath := strings.TrimPrefix(remotePath, rcloneDest)
-		if relPath == remotePath {
-			parts := strings.SplitN(remotePath, ":", 2)
-			if len(parts) > 1 {
-				relPath = parts[1]
-			}
-		}
-		indexURL := strings.TrimRight(s.Config.IndexURL, "/") + "/" + strings.TrimLeft(relPath, "/")
+		indexURL := utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), snapshot.RemotePath)
 		buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(domain.BtnTextIndexURL, indexURL))
 	}
 

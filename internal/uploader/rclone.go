@@ -42,10 +42,6 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-type FileUploader interface {
-	Upload(ctx context.Context, task *domain.Task, onProgress func(ProgressUpdate)) error
-}
-
 type RcloneUploader struct {
 	cfg *config.Config
 }
@@ -233,7 +229,7 @@ func (r *RcloneUploader) copy(ctx context.Context, taskID, uploadPath, dest stri
 	err := utils.RunPiped(cmd, parse, parse)
 	close(done)
 	if err != nil {
-		return &domain.ExternalError{Tool: "rclone", Err: fmt.Errorf("rclone failed: %v", err)}
+		return &domain.ExternalError{Tool: "rclone", Err: fmt.Errorf("rclone failed: %w", err)}
 	}
 	return nil
 }
@@ -251,7 +247,7 @@ func (r *RcloneUploader) GenerateRcloneLink(ctx context.Context, task *domain.Ta
 		return
 	}
 	if !r.generateIDBasedIndexURL(ctx, task, remotePath) {
-		r.generatePathBasedIndexURL(task, remotePath)
+		task.RemoteURL = utils.IndexLink(r.cfg.IndexURL, r.cfg.Dest(), remotePath)
 	}
 }
 
@@ -320,35 +316,6 @@ func (r *RcloneUploader) generateIDBasedIndexURL(ctx context.Context, task *doma
 
 	task.RemoteURL = fmt.Sprintf("%s/id/folder/%s/file/%s/%s", strings.TrimRight(r.cfg.IndexURL, "/"), parentID, file.ID, url.PathEscape(task.FileName))
 	return true
-}
-
-func (r *RcloneUploader) generatePathBasedIndexURL(task *domain.Task, currentRemotePath string) {
-	remotePathSlash := strings.ReplaceAll(currentRemotePath, "\\", "/")
-	rcloneDestSlash := strings.ReplaceAll(r.cfg.Dest(), "\\", "/")
-	rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
-
-	var relPath string
-	if strings.HasPrefix(remotePathSlash, rcloneDestSlash) {
-		relPath = strings.TrimPrefix(remotePathSlash, rcloneDestSlash)
-	} else {
-		parts := strings.SplitN(remotePathSlash, ":", 2)
-		if len(parts) > 1 {
-			relPath = parts[1]
-		} else {
-			relPath = remotePathSlash
-		}
-	}
-
-	relPath = strings.TrimLeft(relPath, "/")
-	pathParts := strings.Split(relPath, "/")
-	for i, part := range pathParts {
-		pathParts[i] = url.PathEscape(part)
-	}
-	encodedPath := strings.Join(pathParts, "/")
-	encodedPath = strings.ReplaceAll(encodedPath, "%2F", "/")
-
-	baseURL := strings.TrimRight(r.cfg.IndexURL, "/")
-	task.RemoteURL = fmt.Sprintf("%s/%s", baseURL, encodedPath)
 }
 
 // Compiled once: parseRcloneProgress runs these on every output line.

@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"zee-mirror/internal/crypto"
 	"zee-mirror/pkg/utils"
-
-	"github.com/joho/godotenv"
 )
 
 // defaultDashboardToken is published in the docs, so Validate refuses it.
@@ -58,7 +56,6 @@ type Config struct {
 	MaxConcurrentDownloads   int
 	OwnerID                  int64
 	DefaultMaxDailyBandwidth int64
-	DashboardPort            int
 	SmartAutoOrganization    bool
 	StopDuplicate            bool
 	UseWebhook               bool
@@ -84,7 +81,6 @@ func LoadConfig() *Config {
 		ConfigDir:                getEnv("CONFIG_DIR", "/app/config"),
 		MaxConcurrentDownloads:   getEnvInt("MAX_CONCURRENT_DOWNLOADS", 3),
 		DashboardToken:           getEnv("WEB_DASHBOARD_TOKEN", defaultDashboardToken),
-		DashboardPort:            getEnvInt("DASHBOARD_PORT_INTERNAL", 8080),
 		LogLevel:                 getEnv("LOG_LEVEL", "info"),
 		LogFormat:                getEnv("LOG_FORMAT", "text"),
 		AppEnv:                   getEnv("APP_ENV", ""),
@@ -149,10 +145,6 @@ func LoadConfig() *Config {
 	}
 
 	return cfg
-}
-
-func init() {
-	_ = godotenv.Load()
 }
 
 // getEnv treats an empty value as not set, because .env.example lists settings without a value.

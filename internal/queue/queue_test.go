@@ -44,6 +44,18 @@ func TestPriorityQueue(t *testing.T) {
 	}
 }
 
+func TestPriorityQueue_SamePriorityKeepsOrder(t *testing.T) {
+	pq := NewPriorityQueue()
+	for i := range 20 {
+		pq.Enqueue(i, PriorityNormal)
+	}
+	for want := range 20 {
+		if got := pq.DequeueNonBlocking(); got != want {
+			t.Fatalf("got task %v, want %d", got, want)
+		}
+	}
+}
+
 func TestUserRateLimiter(t *testing.T) {
 	limiter := NewUserRateLimiter(60, 1)
 

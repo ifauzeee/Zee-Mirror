@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,29 +14,25 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-func GenerateThumbnail(ctx context.Context, videoPath, downloadDir string) (string, error) {
+// GenerateThumbnail saves a frame of the video, at most size pixels wide and high.
+func GenerateThumbnail(ctx context.Context, videoPath, downloadDir string, size int) (string, error) {
 	videoPath = filepath.Clean(videoPath)
-	if !filepath.IsAbs(videoPath) {
-		return "", fmt.Errorf("%w: video path must be absolute", domain.ErrInvalidInput)
-	}
-
-	thumbnailPath := videoPath + ".jpg"
-
-	allowedBaseDir := filepath.Clean(downloadDir)
-	videoDir := filepath.Dir(videoPath)
-
-	if !strings.HasPrefix(videoDir, allowedBaseDir) {
+	if rel, err := filepath.Rel(downloadDir, videoPath); err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("%w: video path is not within allowed directory", domain.ErrUnauthorized)
 	}
 
-	cmd := execCommand(ctx, "ffmpeg", "-i", videoPath, "-ss", "00:00:05", "-vframes", "1", "-q:v", "2", thumbnailPath, "-y")
-	if err := cmd.Run(); err != nil {
-		cmd = execCommand(ctx, "ffmpeg", "-i", videoPath, "-ss", "00:00:00", "-vframes", "1", "-q:v", "2", thumbnailPath, "-y")
-		if err := cmd.Run(); err != nil {
-			return "", err
+	thumbnailPath := videoPath + ".jpg"
+	scale := fmt.Sprintf("scale=w='min(%d,iw)':h='min(%d,ih)':force_original_aspect_ratio=decrease", size, size)
+	for _, second := range []string{"5", "0"} { // short videos have no fifth second
+		err := execCommand(ctx, "ffmpeg", "-ss", second, "-i", videoPath, "-frames:v", "1", "-vf", scale, "-q:v", "2", thumbnailPath, "-y").Run()
+		if err != nil {
+			continue
+		}
+		if _, err = os.Stat(thumbnailPath); err == nil { // past the end ffmpeg succeeds without a picture
+			return thumbnailPath, nil
 		}
 	}
-	return thumbnailPath, nil
+	return "", fmt.Errorf("%w: no thumbnail for %s", domain.ErrExternal, filepath.Base(videoPath))
 }
 
 func IsMediaMessage(msg *tgbotapi.Message) bool {
@@ -50,14 +47,6 @@ func IsMediaMessage(msg *tgbotapi.Message) bool {
 		msg.Animation != nil ||
 		len(msg.Photo) > 0 ||
 		msg.Sticker != nil
-}
-
-func (s *BotService) reply(message *tgbotapi.Message, text string) {
-	msg := tgbotapi.NewMessage(message.Chat.ID, text)
-	msg.ParseMode = MarkdownV2
-	if _, err := s.Send(msg); err != nil {
-		slog.Error("Failed to send message", "error", err, "userID", message.From.ID)
-	}
 }
 
 func (s *BotService) EditMessage(chatID int64, msgID int, text string) {
@@ -77,28 +66,6 @@ func (s *BotService) EditMessageWithMarkup(chatID int64, msgID int, text string,
 	if err != nil {
 		slog.Warn("Failed to edit message with markup", "error", err)
 	}
-}
-
-func (s *BotService) GetFileFromMessage(message *tgbotapi.Message) (fileID, fileName string) {
-	if message.ReplyToMessage == nil {
-		return "", ""
-	}
-	msg := message.ReplyToMessage
-	switch {
-	case msg.Video != nil:
-		return msg.Video.FileID, msg.Video.FileName
-	case msg.Audio != nil:
-		return msg.Audio.FileID, msg.Audio.FileName
-	case msg.Document != nil:
-		return msg.Document.FileID, msg.Document.FileName
-	case msg.Animation != nil:
-		return msg.Animation.FileID, msg.Animation.FileName
-	case msg.Voice != nil:
-		return msg.Voice.FileID, ""
-	case msg.VideoNote != nil:
-		return msg.VideoNote.FileID, ""
-	}
-	return "", ""
 }
 
 func (s *BotService) GetFileLink(file tgbotapi.File, isOfficial bool) string {

@@ -68,7 +68,7 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 		tmpDir, err := os.MkdirTemp("", "torrent_meta_"+sessionID+"_")
 		if err != nil {
 			s.addSessionStatus(sessionID, "❌ Gagal membuat folder temporary.")
-			return "", "", fmt.Errorf("%w: failed to create temp dir: %v", domain.ErrStorage, err)
+			return "", "", fmt.Errorf("%w: failed to create temp dir: %w", domain.ErrStorage, err)
 		}
 
 		path, err := s.fetchMagnetMetadata(sessionID, sessionURL, tmpDir)
@@ -83,7 +83,7 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 		s.addSessionStatus(sessionID, "🌐 Mengunduh file .torrent...")
 		tmpDir, err := os.MkdirTemp("", "torrent_meta_"+sessionID+"_")
 		if err != nil {
-			return "", "", fmt.Errorf("%w: failed to create temp dir: %v", domain.ErrStorage, err)
+			return "", "", fmt.Errorf("%w: failed to create temp dir: %w", domain.ErrStorage, err)
 		}
 		path := filepath.Join(tmpDir, "meta.torrent")
 		if err := downloadTorrentFile(sessionURL, path); err != nil {
@@ -110,7 +110,7 @@ func downloadTorrentFile(url, path string) error {
 	}
 	resp, err := netguard.Client(0).Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", domain.ErrExternal, err)
+		return fmt.Errorf("%w: %w", domain.ErrExternal, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -118,7 +118,7 @@ func downloadTorrentFile(url, path string) error {
 	}
 	content, err := io.ReadAll(io.LimitReader(resp.Body, maxTorrentFile+1))
 	if err != nil {
-		return fmt.Errorf("%w: %v", domain.ErrExternal, err)
+		return fmt.Errorf("%w: %w", domain.ErrExternal, err)
 	}
 	if len(content) > maxTorrentFile {
 		return fmt.Errorf("%w: torrent file is larger than 10 MB", domain.ErrInvalidInput)

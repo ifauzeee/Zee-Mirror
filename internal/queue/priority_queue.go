@@ -17,20 +17,17 @@ type PriorityTask struct {
 	Task     any
 	Priority int
 	Index    int
+	seq      uint64
 }
 
 type PriorityQueue struct {
-	cond  *sync.Cond
 	items []*PriorityTask
+	seq   uint64
 	mu    sync.Mutex
 }
 
 func NewPriorityQueue() *PriorityQueue {
-	pq := &PriorityQueue{
-		items: make([]*PriorityTask, 0),
-	}
-	pq.cond = sync.NewCond(&pq.mu)
-	return pq
+	return &PriorityQueue{}
 }
 
 func (pq *PriorityQueue) Len() int {
@@ -38,7 +35,11 @@ func (pq *PriorityQueue) Len() int {
 }
 
 func (pq *PriorityQueue) Less(i, j int) bool {
-	return pq.items[i].Priority > pq.items[j].Priority
+	a, b := pq.items[i], pq.items[j]
+	if a.Priority != b.Priority {
+		return a.Priority > b.Priority
+	}
+	return a.seq < b.seq // first come, first served
 }
 
 func (pq *PriorityQueue) Swap(i, j int) {
@@ -68,26 +69,14 @@ func (pq *PriorityQueue) Enqueue(task any, priority int) {
 	pq.mu.Lock()
 	defer pq.mu.Unlock()
 
+	pq.seq++
 	item := &PriorityTask{
 		Task:     task,
 		Priority: priority,
+		seq:      pq.seq,
 	}
 	heap.Push(pq, item)
 	metrics.QueueDepth.WithLabelValues(strconv.Itoa(priority)).Inc()
-	pq.cond.Signal()
-}
-
-func (pq *PriorityQueue) Dequeue() any {
-	pq.mu.Lock()
-	defer pq.mu.Unlock()
-
-	for len(pq.items) == 0 {
-		pq.cond.Wait()
-	}
-
-	item := heap.Pop(pq).(*PriorityTask)
-	metrics.QueueDepth.WithLabelValues(strconv.Itoa(item.Priority)).Dec()
-	return item.Task
 }
 
 func (pq *PriorityQueue) DequeueNonBlocking() any {

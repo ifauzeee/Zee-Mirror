@@ -1,9 +1,6 @@
 # Binaries
 /zee-mirror
 /zee-mirror.exe
-/zee-mirror-bot
-/zee-mirror-tmp
-/tmp.exe
 /bin/
 *.exe
 *.exe~
@@ -19,8 +16,6 @@
 
 # Dashboard
 /dist/
-.eslintcache
-.stylelintcache
 
 # Config files with credentials
 config/rclone.conf
@@ -39,7 +34,6 @@ downloads/
 *.swo
 *~
 .task/
-repomix-output.xml
 
 # OS files
 .DS_Store
@@ -53,13 +47,10 @@ coverage
 coverage.out
 coverage.html
 *.cover
-/service_cover
 
 # Logs
 *.log
 logs/
-logs.txt
-logs_v2.txt
 
 # Database
 config/*.db
@@ -79,7 +70,3 @@ tmp/
 temp/
 *.tmp
 config/aria2.session
-
-# Tooling state
-.omo/
-*.tsbuildinfo

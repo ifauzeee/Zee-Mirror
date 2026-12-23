@@ -20,11 +20,12 @@ func NewCheckpointManager(db *database.DB) *CheckpointManager {
 }
 
 func (cm *CheckpointManager) SaveCheckpoint(task *domain.Task) error {
+	now := task.GetSnapshot() // the download keeps changing the task
 	cp := domain.TaskCheckpoint{
-		TaskID:          task.ID,
-		DownloadedBytes: task.DownloadedSize,
-		TotalBytes:      task.TotalSize,
-		Progress:        task.Progress,
+		TaskID:          now.ID,
+		DownloadedBytes: now.DownloadedSize,
+		TotalBytes:      now.TotalSize,
+		Progress:        now.Progress,
 		LastUpdate:      time.Now(),
 	}
 

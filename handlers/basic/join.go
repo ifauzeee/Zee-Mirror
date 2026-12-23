@@ -47,8 +47,9 @@ func HandleJoin(s *service.BotService, m *tgbotapi.Message, args string) {
 		msg := tgbotapi.NewMessage(m.Chat.ID, "❌ *Error:* Could not extract invite hash from link")
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyParameters.MessageID = m.MessageID
-		s.AutoDeleteMessage(m.Chat.ID, m.MessageID, 30*time.Second)
-		_, _ = s.Send(msg)
+		if sent, err := s.Send(msg); err == nil {
+			s.AutoDeleteMessage(m.Chat.ID, sent.MessageID, 30*time.Second)
+		}
 		return
 	}
 

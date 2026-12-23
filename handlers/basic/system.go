@@ -3,11 +3,14 @@ package basic
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/chart"
@@ -34,6 +37,40 @@ func HandlePing(s *service.BotService, message *tgbotapi.Message) {
 	_, _ = s.Send(editMsg)
 }
 
+var (
+	speedtestMu     sync.Mutex
+	downloadSpeedRe = regexp.MustCompile(`Download:\s+([0-9.]+)\s+Mbit/s`)
+	uploadSpeedRe   = regexp.MustCompile(`Upload:\s+([0-9.]+)\s+Mbit/s`)
+)
+
+// speedtest runs one test at a time: two at once would share the connection and both be wrong.
+func speedtest() (text string, download, upload float64) {
+	if !speedtestMu.TryLock() {
+		return "⏳ *Speedtest lain sedang berjalan*", 0, 0
+	}
+	defer speedtestMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "speedtest-cli", "--simple").CombinedOutput()
+	if err != nil {
+		return fmt.Sprintf("❌ *Speedtest Error*\n\n`%s`", utils.EscapeMarkdownV2Code(err.Error())), 0, 0
+	}
+
+	var result strings.Builder
+	result.WriteString("🚀 *Speedtest Result*\n\n")
+	for line := range strings.Lines(strings.TrimSpace(string(output))) {
+		fmt.Fprintf(&result, "• `%s`\n", utils.EscapeMarkdownV2Code(strings.TrimSpace(line)))
+	}
+	if match := downloadSpeedRe.FindSubmatch(output); match != nil {
+		download, _ = strconv.ParseFloat(string(match[1]), 64)
+	}
+	if match := uploadSpeedRe.FindSubmatch(output); match != nil {
+		upload, _ = strconv.ParseFloat(string(match[1]), 64)
+	}
+	return result.String(), download, upload
+}
+
 func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 	msg := tgbotapi.NewMessage(message.Chat.ID, "🚀 *Running Speedtest\\.\\.\\.*")
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -43,49 +80,22 @@ func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 	}
 
 	go func() {
-		cmd := execCommand(context.Background(), "speedtest-cli", "--simple")
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			text := fmt.Sprintf("❌ *Speedtest Error*\n\n`%s`", utils.EscapeMarkdownV2Code(err.Error()))
-			editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sentMsg.MessageID, text)
-			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Send(editMsg)
+		text, download, upload := speedtest()
+		if download == 0 && upload == 0 {
+			s.EditMessage(message.Chat.ID, sentMsg.MessageID, text)
 			return
 		}
-
-		outStr := string(output)
-		lines := strings.Split(strings.TrimSpace(outStr), "\n")
-		var result strings.Builder
-		result.WriteString("🚀 *Speedtest Result*\n\n")
-		for _, line := range lines {
-			fmt.Fprintf(&result, "• `%s`\n", utils.EscapeMarkdownV2Code(line))
+		chartBytes, err := chart.GenerateSpeedtestChart(download, upload)
+		if err != nil || len(chartBytes) == 0 {
+			s.EditMessage(message.Chat.ID, sentMsg.MessageID, text)
+			return
 		}
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, sentMsg.MessageID))
 
-		dlRe := regexp.MustCompile(`Download:\s+([0-9.]+)\s+Mbit/s`)
-		ulRe := regexp.MustCompile(`Upload:\s+([0-9.]+)\s+Mbit/s`)
-
-		var dlVal, ulVal float64
-		if match := dlRe.FindStringSubmatch(outStr); len(match) > 1 {
-			dlVal, _ = strconv.ParseFloat(match[1], 64)
-		}
-		if match := ulRe.FindStringSubmatch(outStr); len(match) > 1 {
-			ulVal, _ = strconv.ParseFloat(match[1], 64)
-		}
-
-		chartBytes, chartErr := chart.GenerateSpeedtestChart(dlVal, ulVal)
-
-		if chartErr == nil && len(chartBytes) > 0 {
-			_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, sentMsg.MessageID))
-
-			msg := tgbotapi.NewPhoto(message.Chat.ID, tgbotapi.FileBytes{Name: "speedtest.png", Bytes: chartBytes})
-			msg.Caption = result.String()
-			msg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Send(msg)
-		} else {
-			editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sentMsg.MessageID, result.String())
-			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Send(editMsg)
-		}
+		photo := tgbotapi.NewPhoto(message.Chat.ID, tgbotapi.FileBytes{Name: "speedtest.png", Bytes: chartBytes})
+		photo.Caption = text
+		photo.ParseMode = tgbotapi.ModeMarkdownV2
+		_, _ = s.Send(photo)
 	}()
 }
 
@@ -115,43 +125,64 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 	_, _ = s.Send(msg)
 }
 
-func HandleLogs(s *service.BotService, message *tgbotapi.Message) {
+// HandleLogs sends the last lines of the log, or all of it for "/logs file".
+func HandleLogs(s *service.BotService, message *tgbotapi.Message, args string) {
 	if !s.IsAdmin(message.From.ID) {
 		s.Reply(message, service.GetErrorMessage("ACCESS DENIED", "Hanya Admin yang bisa melihat logs\\."))
 		return
 	}
 
 	logPath := filepath.Join(s.Config.ConfigDir, "zee-mirror.log")
-
-	if _, err := os.Stat(logPath); os.IsNotExist(err) {
-		s.Reply(message, service.GetErrorMessage("FILE NOT FOUND", "File log tidak ditemukan atau belum dibuat\\."))
+	if args == "file" {
+		file := tgbotapi.NewDocument(message.Chat.ID, tgbotapi.FilePath(logPath))
+		if _, err := s.Send(file); err != nil {
+			s.Reply(message, service.GetErrorMessage("SEND ERROR", utils.EscapeMarkdownV2(fmt.Sprintf("Gagal mengirim file: %v", err))))
+		}
 		return
 	}
 
-	timestamp := time.Now().Format("20060102_150405")
-	tempFileName := fmt.Sprintf("zee-mirror_logs_%s.log", timestamp)
-	tempPath := filepath.Join(os.TempDir(), tempFileName)
-
-	input, err := os.ReadFile(filepath.Clean(logPath))
+	lines := 50
+	if args != "" {
+		n, err := strconv.Atoi(args)
+		if err != nil || n < 1 {
+			s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/logs`, `/logs 100`, atau `/logs file`")
+			return
+		}
+		lines = n
+	}
+	text, err := logTail(logPath, lines)
 	if err != nil {
-		s.Reply(message, service.GetErrorMessage("READ ERROR", fmt.Sprintf("Gagal membaca log: %v", err)))
+		s.Reply(message, service.GetErrorMessage("READ ERROR", utils.EscapeMarkdownV2(fmt.Sprintf("Gagal membaca log: %v", err))))
 		return
 	}
-
-	// #nosec G703 -- temp file name is constants + timestamp under os.TempDir()
-	err = os.WriteFile(tempPath, input, 0600)
-	if err != nil {
-		s.Reply(message, service.GetErrorMessage("WRITE ERROR", fmt.Sprintf("Gagal membuat file temp: %v", err)))
+	if text == "" {
+		s.Reply(message, "Log masih kosong\\.")
 		return
 	}
-	defer func() { _ = os.Remove(tempPath) }()
+	s.Reply(message, "```\n"+utils.EscapeMarkdownV2Code(text)+"\n```")
+}
 
-	file := tgbotapi.NewDocument(message.Chat.ID, tgbotapi.FilePath(tempPath))
-	file.Caption = fmt.Sprintf("📝 *Application Logs:* `%s`", utils.EscapeMarkdownV2(tempFileName))
-	file.ParseMode = tgbotapi.ModeMarkdownV2
-
-	_, err = s.Send(file)
+// logTail returns the last lines of a file, as many as fit in one Telegram message (4096 characters).
+func logTail(path string, lines int) (string, error) {
+	const limit = 3900
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
-		s.Reply(message, service.GetErrorMessage("SEND ERROR", fmt.Sprintf("Gagal mengirim file: %v", err)))
+		return "", err
 	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+
+	start := max(0, info.Size()-limit)
+	data, err := io.ReadAll(io.NewSectionReader(file, start, limit))
+	if err != nil {
+		return "", err
+	}
+	text := string(data)
+	if start > 0 { // most likely in the middle of a line
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	return utils.GetLastLines(strings.TrimSpace(text), lines), nil
 }

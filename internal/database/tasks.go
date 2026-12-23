@@ -3,9 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
-	"time"
 	"zee-mirror/internal/domain"
 )
 
@@ -130,44 +128,8 @@ func (db *DB) DeleteOld(ctx context.Context, before string) (int, error) {
 	if _, err := db.ExecContext(ctx, "DELETE FROM audit_logs WHERE created_at < $1", before); err != nil {
 		slog.Warn("Failed to prune audit logs", "error", err)
 	}
+	if _, err := db.ExecContext(ctx, "DELETE FROM scheduled_tasks WHERE status <> 'pending' AND created_at < $1", before); err != nil {
+		slog.Warn("Failed to prune scheduled tasks", "error", err)
+	}
 	return int(affected), nil
-}
-
-func (db *DB) GetRecentLogs(ctx context.Context, limit int) ([]map[string]interface{}, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT id, type, status, COALESCE(file_name, ''), created_at, COALESCE(error, '')
-		FROM tasks 
-		ORDER BY created_at DESC 
-		LIMIT $1
-	`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var logs []map[string]interface{}
-	for rows.Next() {
-		var id, taskType, status, fileName, errorStr string
-		var createdAt time.Time
-		if err := rows.Scan(&id, &taskType, &status, &fileName, &createdAt, &errorStr); err != nil {
-			continue
-		}
-
-		level := "info"
-		message := fmt.Sprintf("[%s] %s - %s", taskType, fileName, status)
-		switch status {
-		case "failed":
-			level = "error"
-			message = fmt.Sprintf("[%s] %s - %s: %s", taskType, fileName, status, errorStr)
-		case "completed":
-			level = "success"
-		}
-
-		logs = append(logs, map[string]interface{}{
-			"level":     level,
-			"message":   message,
-			"timestamp": createdAt,
-		})
-	}
-	return logs, rows.Err()
 }

@@ -187,12 +187,12 @@ func listDriveFiles(s *service.BotService, path string) ([]service.DriveFile, er
 	cmd := exec.CommandContext(ctx, "rclone", args...)
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("rclone lsjson failed: %v", err)
+		return nil, fmt.Errorf("rclone lsjson failed: %w", err)
 	}
 
 	var files []service.DriveFile
 	if err := json.Unmarshal(output, &files); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %v", err)
+		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
 	return files, nil

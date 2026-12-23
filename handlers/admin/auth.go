@@ -87,7 +87,7 @@ func HandleUnauth(s *service.BotService, message *tgbotapi.Message, args string)
 	}
 
 	if args == "" {
-		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/unauth <user_id>`")
+		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/unauthorize <user_id>`")
 		return
 	}
 

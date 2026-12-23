@@ -136,24 +136,6 @@ func TestGetStartKeyboard(t *testing.T) {
 	assert.NotNil(t, kb)
 }
 
-func TestGetHelpKeyboard(t *testing.T) {
-	kb := service.GetHelpKeyboard("en")
-	assert.NotNil(t, kb)
-}
-
-func TestHelpKeyboard(t *testing.T) {
-	main := service.HelpKeyboard("main")
-	assert.NotEmpty(t, main.InlineKeyboard)
-	assert.Equal(t, "help:download", *main.InlineKeyboard[0][0].CallbackData)
-
-	cat := service.HelpKeyboard("monitor")
-	assert.Equal(t, "help:cmd_status", *cat.InlineKeyboard[0][0].CallbackData)
-
-	cmd := service.HelpKeyboard("cmd_ping")
-	last := cmd.InlineKeyboard[len(cmd.InlineKeyboard)-1][0]
-	assert.Equal(t, "help:monitor", *last.CallbackData)
-}
-
 func TestLineSeparator(t *testing.T) {
 	assert.NotEmpty(t, service.LineSeparator)
 	assert.Contains(t, service.LineSeparator, "━")
@@ -162,10 +144,6 @@ func TestLineSeparator(t *testing.T) {
 func TestCompactSeparator(t *testing.T) {
 	assert.NotEmpty(t, service.CompactSeparator)
 	assert.Contains(t, service.CompactSeparator, "─")
-}
-
-func TestRepoURL(t *testing.T) {
-	assert.Equal(t, "https://github.com/ifauzeee/Zee-Mirror", service.RepoURL)
 }
 
 func TestUnknownSize(t *testing.T) {

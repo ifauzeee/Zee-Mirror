@@ -42,7 +42,7 @@ func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, 
 		return
 	}
 
-	url, zip, _, password, quality, name, subs, hardsub := utils.ParseFlags(args)
+	url, zip, unzip, password, quality, name, subs, hardsub := utils.ParseFlags(args)
 	if url == "" {
 		url = textURL(message, args)
 	}
@@ -54,6 +54,10 @@ func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, 
 	if !ok {
 		s.Reply(message, invalidDestMessage)
 		return
+	}
+
+	if unzip {
+		s.Reply(message, "⚠️ `\\-uz` tidak berlaku untuk video, jadi diabaikan\\.")
 	}
 
 	request := service.NewTask{

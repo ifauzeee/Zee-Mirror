@@ -14,6 +14,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+const tokenLifetime = 8 * time.Hour
+
 func jwtKey(secret string) []byte {
 	h := sha256.Sum256([]byte(secret))
 	return h[:]
@@ -101,7 +103,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	claims := jwt.MapClaims{
 		"sub": "dashboard",
 		"iat": now.Unix(),
-		"exp": now.Add(24 * time.Hour).Unix(),
+		"exp": now.Add(tokenLifetime).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(jwtKey(s.Service.Config.DashboardToken))
@@ -113,7 +115,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"token":     signed,
-		"expiresIn": 86400,
+		"expiresIn": int(tokenLifetime.Seconds()),
 	})
 	slog.Info("Dashboard login", "ip", getClientIP(r))
 }

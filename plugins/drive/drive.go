@@ -3,12 +3,13 @@ package drive
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -48,73 +49,63 @@ func (e *Engine) CanHandle(url string) bool {
 }
 
 func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir string, onProgress func(downloader.ProgressUpdate)) error {
-	driveID, isFolderHint := ExtractDriveID(task.URL)
+	driveID, isDir := ExtractDriveID(task.URL)
 	if driveID == "" {
 		return fmt.Errorf("no Google Drive ID in URL: %s", task.URL)
 	}
 
 	configPath := filepath.Join(e.Config.ConfigDir, "rclone.conf")
-	remoteName := strings.Split(e.Config.Dest(), ":")[0]
+	remoteName, _, _ := strings.Cut(e.Config.Dest(), ":")
 
-	driveName, isDir, driveSize, err := GetDriveInfo(ctx, driveID, configPath, remoteName, isFolderHint, task.URL)
-	if err != nil {
-		slog.Warn("Failed to get Google Drive info", "error", err)
-	}
-
-	driveName = utils.SafeFileName(driveName)
-
-	var name string
+	driveName := utils.SafeFileName(LookupName(driveID, isDir, task.URL))
 	task.Mu.Lock()
-	if driveName != "" && (task.FileName == "" || task.FileName == "download" || utils.GetFileNameFromURL(task.URL) == task.FileName) {
+	custom := task.FileName != "" && task.FileName != "download" && utils.GetFileNameFromURL(task.URL) != task.FileName
+	if !custom {
 		task.FileName = driveName
-		if driveSize > 0 {
-			task.TotalSize = driveSize
-		}
 	}
-	name = task.FileName
+	name := task.FileName
 	task.Mu.Unlock()
 
 	if err := os.MkdirAll(outputDir, 0750); err != nil {
 		return &domain.StorageError{Path: outputDir, Err: err}
 	}
 
-	args := buildRcloneDownloadArgs(e.Config, remoteName, driveID, outputDir, name, configPath, isDir)
+	dest := filepath.Join(outputDir, name)
+	if !isDir && !custom {
+		dest = outputDir + "/" // rclone then uses the name the file has on Drive
+	}
+	args := buildRcloneDownloadArgs(e.Config, remoteName, driveID, dest, configPath, isDir)
 
 	slog.Info("Starting Drive download via rclone", "taskID", task.ID, "args", strings.Join(args, " "))
 
-	cmdCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	cmd := execCommand(cmdCtx, "rclone", args...)
-	stderr, _ := cmd.StderrPipe()
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("rclone failed to start: %w", err)
-	}
-
-	scanner := bufio.NewScanner(stderr)
-	scanner.Split(utils.ScanLinesWithCR)
-	for scanner.Scan() {
-		if p := ParseRcloneLine(scanner.Text()); p.HasSize || p.HasProgress || p.HasSpeed || p.HasETA {
-			onProgress(downloader.ProgressUpdate{
-				Downloaded: p.Downloaded,
-				Total:      p.Total,
-				Speed:      p.Speed,
-				Progress:   p.Progress,
-				ETA:        p.ETA,
-			})
+	read := func(r io.Reader) {
+		scanner := bufio.NewScanner(r)
+		scanner.Split(utils.ScanLinesWithCR)
+		for scanner.Scan() {
+			if p := ParseRcloneLine(scanner.Text()); p.HasSize || p.HasProgress || p.HasSpeed || p.HasETA {
+				onProgress(downloader.ProgressUpdate{
+					Downloaded: p.Downloaded,
+					Total:      p.Total,
+					Speed:      p.Speed,
+					Progress:   p.Progress,
+					ETA:        p.ETA,
+				})
+			}
 		}
 	}
-
-	if err := cmd.Wait(); err != nil {
+	if err := utils.RunPiped(exec.CommandContext(ctx, "rclone", args...), func(io.Reader) {}, read); err != nil {
 		return fmt.Errorf("rclone download failed: %w", err)
 	}
 
 	return nil
 }
 
-func buildRcloneDownloadArgs(cfg *config.Config, remoteName, driveID, outputDir, name, configPath string, isDir bool) []string {
-	commonArgs := []string{
+func buildRcloneDownloadArgs(cfg *config.Config, remoteName, driveID, dest, configPath string, isDir bool) []string {
+	args := []string{"backend", "copyid", remoteName + ":", driveID, dest}
+	if isDir {
+		args = []string{"copy", fmt.Sprintf("%s,root_folder_id=%s:", remoteName, driveID), dest}
+	}
+	return append(args,
 		"--config", configPath,
 		// no --progress: it writes to stdout, but the stats are read from stderr
 		"--stats", "1s",
@@ -130,30 +121,7 @@ func buildRcloneDownloadArgs(cfg *config.Config, remoteName, driveID, outputDir,
 		"--drive-pacer-burst", cfg.RclonePacerBurst,
 		"--drive-acknowledge-abuse",
 		"--log-level", cfg.RcloneLogLevel,
-	}
-
-	var args []string
-	if isDir {
-		src := fmt.Sprintf("%s,root_folder_id=%s:", remoteName, driveID)
-		dest := filepath.Join(outputDir, name)
-		args = []string{
-			"copy",
-			src,
-			dest,
-		}
-		args = append(args, commonArgs...)
-	} else {
-		src := fmt.Sprintf("%s,root_folder_id=%s:%s", remoteName, driveID, name)
-		dest := filepath.Join(outputDir, name)
-		args = []string{
-			"copyto",
-			src,
-			dest,
-		}
-		args = append(args, commonArgs...)
-	}
-
-	return args
+	)
 }
 
 // LineProgress is the parsed content of one rclone stats line. Flags tell
@@ -168,6 +136,10 @@ type LineProgress struct {
 }
 
 var (
+	driveFolderRegex = regexp.MustCompile(`folders/([a-zA-Z0-9_-]+)`)
+	driveFileRegex   = regexp.MustCompile(`(?:d/|id=)([a-zA-Z0-9_-]+)`)
+	driveTitleRegex  = regexp.MustCompile(`(?i)<title>(.*?)</title>`)
+
 	rcloneSizeRegex     = regexp.MustCompile(`(\d+(?:\.\d+)?\s*[a-zA-Z]+i?B)\s*/\s*(\d+(?:\.\d+)?\s*[a-zA-Z]+i?B)`)
 	rcloneProgressRegex = regexp.MustCompile(`(\d+(?:\.\d+)?)%`)
 	rcloneSpeedRegex    = regexp.MustCompile(`(?i)(?:,|\s)(\d+(?:\.\d+)?\s*[a-zA-Z]+i?B/s)`)
@@ -207,124 +179,27 @@ func ParseRcloneLine(line string) LineProgress {
 }
 
 func ExtractDriveID(urlStr string) (string, bool) {
-	folderRegex := regexp.MustCompile(`folders/([a-zA-Z0-9_-]+)`)
-	if matches := folderRegex.FindStringSubmatch(urlStr); len(matches) >= 2 {
+	if matches := driveFolderRegex.FindStringSubmatch(urlStr); len(matches) >= 2 {
 		return matches[1], true
 	}
 
-	fileRegex := regexp.MustCompile(`(?:d/|id=)([a-zA-Z0-9_-]+)`)
-	if matches := fileRegex.FindStringSubmatch(urlStr); len(matches) >= 2 {
+	if matches := driveFileRegex.FindStringSubmatch(urlStr); len(matches) >= 2 {
 		return matches[1], false
 	}
 
 	return "", false
 }
 
-func GetDriveInfo(ctx context.Context, id, configPath, remoteName string, isFolder bool, urlStr string) (string, bool, int64, error) {
-	idArgs := []string{
-		"lsjson",
-		fmt.Sprintf("%s,root_folder_id=%s:", remoteName, id),
-		"--max-depth", "0",
-		"--stat",
-		"--config", configPath,
-		"--no-mimetype",
-		"--no-modtime",
+// LookupName reads the name from the public page. rclone cannot tell it: to rclone the ID is a root, which has
+// no name.
+func LookupName(id string, isFolder bool, urlStr string) string {
+	if name := getDriveNameFromURL(ConstructScrapeURL(id, isFolder, urlStr)); name != "" {
+		return name
 	}
-	idCmd := execCommand(ctx, "rclone", idArgs...)
-	if out, err := idCmd.Output(); err == nil {
-		var info map[string]interface{}
-		if json.Unmarshal(out, &info) == nil {
-			fetchedID, _ := info["ID"].(string)
-			if fetchedID == "" {
-				fetchedID, _ = info["Id"].(string)
-			}
-			if fetchedID == id {
-				fileName, _ := info["Name"].(string)
-				isDirVal, _ := info["IsDir"].(bool)
-				sizeVal := int64(0)
-				if s, ok := info["Size"].(float64); ok {
-					sizeVal = int64(s)
-				}
-				if fileName != "" {
-					slog.Debug("Resolved GDrive info from lsjson --stat", "id", id, "name", fileName, "isDir", isDirVal)
-					return fileName, isDirVal, sizeVal, nil
-				}
-			} else {
-				slog.Warn("Fetched ID (lsjson) does not match requested ID", "expected", id, "got", fetchedID)
-			}
-		} else {
-			var infos []map[string]interface{}
-			if json.Unmarshal(out, &infos) == nil && len(infos) > 0 {
-				info := infos[0]
-				fetchedID, _ := info["ID"].(string)
-				if fetchedID == "" {
-					fetchedID, _ = info["Id"].(string)
-				}
-				if fetchedID == id {
-					fileName, _ := info["Name"].(string)
-					isDirVal, _ := info["IsDir"].(bool)
-					sizeVal := int64(0)
-					if s, ok := info["Size"].(float64); ok {
-						sizeVal = int64(s)
-					}
-					if fileName != "" {
-						slog.Debug("Resolved GDrive info from lsjson list", "id", id, "name", fileName, "isDir", isDirVal)
-						return fileName, isDirVal, sizeVal, nil
-					}
-				}
-			}
-		}
-	}
-
-	args := []string{
-		"backend", "info",
-		fmt.Sprintf("%s:", remoteName),
-		"-o", fmt.Sprintf("root_folder_id=%s", id),
-		"--config", configPath,
-		"-o", "drive-acknowledge-abuse=true",
-		"--json",
-	}
-
-	cmd := execCommand(ctx, "rclone", args...)
-	output, err := cmd.Output()
-	if err == nil {
-		var info map[string]interface{}
-		if unmarshalErr := json.Unmarshal(output, &info); unmarshalErr == nil {
-			fetchedID, _ := info["id"].(string)
-			if fetchedID == id {
-				fileName, _ := info["name"].(string)
-				mimeType, _ := info["mimeType"].(string)
-				sizeVal := int64(0)
-				if s, ok := info["size"].(float64); ok {
-					sizeVal = int64(s)
-				} else if sStr, ok := info["size"].(string); ok {
-					sizeVal, _ = strconv.ParseInt(sStr, 10, 64)
-				}
-
-				isDir := strings.Contains(mimeType, "folder")
-
-				if fileName != "" {
-					slog.Debug("Resolved GDrive info from backend info", "id", id, "name", fileName, "isDir", isDir, "size", sizeVal)
-					return fileName, isDir, sizeVal, nil
-				}
-			} else {
-				slog.Warn("Fetched ID (backend info) does not match requested ID", "expected", id, "got", fetchedID)
-			}
-		}
-	}
-
-	scrapeURL := ConstructScrapeURL(id, isFolder, urlStr)
-	name := getDriveNameFromURL(scrapeURL)
-	if name != "" {
-		slog.Debug("Resolved GDrive name from title", "id", id, "name", name)
-		return name, isFolder, 0, nil
-	}
-
 	if isFolder {
-		return "Folder_" + id, true, 0, nil
+		return "Folder_" + id
 	}
-
-	return "File_" + id, false, 0, nil
+	return "File_" + id
 }
 
 func getDriveNameFromURL(urlStr string) string {
@@ -348,13 +223,12 @@ func getDriveNameFromURL(urlStr string) string {
 		return ""
 	}
 
-	re := regexp.MustCompile(`(?i)<title>(.*?)</title>`)
-	matches := re.FindStringSubmatch(string(body))
+	matches := driveTitleRegex.FindStringSubmatch(string(body))
 	if len(matches) < 2 {
 		return ""
 	}
 
-	title := matches[1]
+	title := html.UnescapeString(matches[1])
 	if idx := strings.Index(title, " - Google "); idx != -1 {
 		title = title[:idx]
 	}

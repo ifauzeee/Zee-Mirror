@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
 
@@ -22,6 +23,11 @@ type UserRateLimiter struct {
 	mu       sync.RWMutex
 	rate     rate.Limit
 	burst    int
+}
+
+// PerMinute is how many tasks a user may start per minute in the long run.
+func (rl *UserRateLimiter) PerMinute() int {
+	return int(math.Round(float64(rl.rate) * 60))
 }
 
 func NewUserRateLimiter(ratePerMin int, burst int) *UserRateLimiter {

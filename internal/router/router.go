@@ -25,8 +25,6 @@ type CommandInfo struct {
 type Router struct {
 	service          *service.BotService
 	commands         map[string]CommandHandler
-	callbacks        map[string]CallbackHandler
-	defaultCommand   CommandHandler
 	magnetHandler    CommandHandler
 	callbackPrefixes map[string]CallbackHandler
 	commandInfos     map[string]*CommandInfo
@@ -36,7 +34,6 @@ func NewRouter(service *service.BotService) *Router {
 	return &Router{
 		service:          service,
 		commands:         make(map[string]CommandHandler),
-		callbacks:        make(map[string]CallbackHandler),
 		callbackPrefixes: make(map[string]CallbackHandler),
 		commandInfos:     make(map[string]*CommandInfo),
 	}
@@ -98,9 +95,6 @@ func (r *Router) HandleMessage(msg *tgbotapi.Message) {
 			return
 		}
 
-		if r.defaultCommand != nil {
-			r.defaultCommand(r.service, msg)
-		}
 		return
 	}
 

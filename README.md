@@ -317,7 +317,6 @@ All configuration is managed through environment variables in the `.env` file.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DASHBOARD_PORT` | `80` | Port of the web dashboard on the server. Only reachable from the server itself, see [Accessing the Dashboard](#accessing-the-dashboard) |
-| `DASHBOARD_PORT_INTERNAL` | `8080` | Port the bot listens on. Docker Compose always uses `8080` |
 | `WEB_DASHBOARD_TOKEN` | (required) | Password for dashboard login. The bot refuses to start if it is empty or the old default `zee-mirror-secret` |
 | `TRUST_PROXY_HEADERS` | `false` | Set `true` only behind a trusted reverse proxy. Then the client IP comes from `X-Forwarded-For` / `X-Real-IP` for rate limiting and audit logs. Left `false`, those headers are ignored so they cannot be forged |
 
@@ -548,15 +547,7 @@ To download from sites that require login or are strictly rate-limited (like **G
 <summary><b>🔄 Task Recovery</b></summary>
 <br>
 
-| Command | Description |
-|---------|-------------|
-| `/recover` | Attempt to recover all tasks that were interrupted by a restart or crash |
-| `/recoverystatus` | View all recoverable task checkpoints with their status |
-
-**How it works:**
-- Tasks create checkpoints in the SQLite database at key stages (downloading, uploaded, etc.)
-- On restart, checkpoints are preserved and can be resumed
-- Recovery attempts to re-queue interrupted downloads from the last known state
+There is no command for this. When the bot starts, it puts every task that a restart or crash interrupted back into the queue. Downloads continue from the part that is already on disk where the source allows it.
 
 </details>
 
@@ -622,7 +613,8 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 |---------|-------------|
 | `/system` | Detailed system status: CPU usage, RAM (used/total), Disk (used/total), Uptime, OS info |
 | `/health` | Health check across all components: bot, database, aria2, rclone, ffmpeg, disk space |
-| `/logs` | Send the current log file (admin only) |
+| `/logs [N]` | Show the last N lines of the log, 50 by default (admin only) |
+| `/logs file` | Send the whole log file (admin only) |
 
 **Monitoring Features:**
 - Resource usage metrics are exported via **Prometheus** at `/metrics`
@@ -639,7 +631,7 @@ All media commands use **ffmpeg** under the hood. Reply to a video/audio message
 |---------|-------------|
 | `/authorize <ID>` | Grant bot access to a user by their Telegram User ID |
 | `/unauthorize <ID>` | Revoke a user's access (they can no longer use the bot) |
-| `/removeuser <ID>` | Permanently delete a user and all their records from the database |
+| `/removeuser <ID>` | Delete a user and the tasks they scheduled. Their task history stays |
 | `/setrole <ID> <role>` | Set a user's role. Roles: `admin` (can manage users), `user` (standard access) |
 | `/setlimit <ID> <tasks> <bandwidth>` | Set a user's daily limits, for example `/setlimit 123 10 20GB`. `-1` = unlimited |
 | `/setexpire <ID> <days>` | End a user's access after this many days. `-1` = never |
@@ -712,7 +704,7 @@ The API listens on port `:8080` inside the container and only covers what the we
 
 | Method | Endpoint | Description |
 |:------:|----------|-------------|
-| `POST` | `/api/login` | Exchange `WEB_DASHBOARD_TOKEN` (`X-API-Key`) for a JWT valid 24 hours |
+| `POST` | `/api/login` | Exchange `WEB_DASHBOARD_TOKEN` (`X-API-Key`) for a JWT valid 8 hours |
 | `GET` | `/api/tasks` | List active tasks |
 | `POST` | `/api/tasks` | Start a mirror task from a URL (`{"url": "..."}`) |
 | `DELETE` | `/api/tasks?id=` | Cancel a task |
@@ -722,6 +714,46 @@ The API listens on port `:8080` inside the container and only covers what the we
 | `GET` | `/metrics` | Prometheus metrics. Scrape with `authorization: { credentials: <WEB_DASHBOARD_TOKEN> }` (Bearer) |
 
 Everything except login and health needs `WEB_DASHBOARD_TOKEN` (or the JWT from login).
+
+Log in, then start a task:
+
+```bash
+curl -X POST -H "X-API-Key: $WEB_DASHBOARD_TOKEN" http://localhost/api/login
+# {"expiresIn":28800,"token":"eyJ..."}
+
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost/api/tasks \
+  -d '{"url": "https://example.com/file.zip", "fileName": "backup.zip", "unzip": true, "password": "secret"}'
+# 201 {"id":"...","status":"queued","fileName":"backup.zip","type":"mirror","progress":0, ...}
+```
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `url` | (required) | `http`, `https`, `ftp` or `magnet` link |
+| `type` | `mirror` | `mirror`, `ytdlp`, `torrent` or `viking` |
+| `fileName` | from the link | Name of the result |
+| `zip`, `unzip` | `false` | Pack or extract before the upload |
+| `password` | — | Password for `zip` or `unzip` |
+| `quality` | — | For `ytdlp`, for example `720p`, `best` or `audio` |
+
+The other answers:
+
+```bash
+GET    /api/tasks        # 200 [{"id":"...","status":"downloading","downloadedSize":1048576,"totalSize":4194304,"speed":524288, ...}]
+DELETE /api/tasks?id=... # 200 without a body
+GET    /api/stats        # 200 {"total_tasks":12,"completed_tasks":10,"failed_tasks":2,"total_bandwidth":734003200,"users_count":3, ...}
+GET    /api/health       # 200 {"aria2_version":"1.37.0","status":"ok"}, or 503 if the database or aria2 does not answer
+```
+
+An error has the form `{"error": "..."}` with one of these codes:
+
+| Code | Meaning |
+|:----:|---------|
+| `400` | The request or the link is not valid |
+| `401` | The token is missing, wrong or expired |
+| `404` | No active task with this ID |
+| `409` | The same link is already being processed (`STOP_DUPLICATE`) |
+| `429` | More than 60 requests per minute, or a task limit is reached |
+| `500` | The bot failed. See the log |
 
 <br>
 
@@ -756,12 +788,11 @@ Zee-Mirror/
 │   ├── database/                      # SQLite/Postgres connections & migrations
 │   ├── domain/                        # Domain entities and business types
 │   ├── downloader/                    # Engines: aria2c RPC, yt-dlp, MTProto
-│   ├── errors/                        # Typed error definitions
 │   ├── metrics/                       # Prometheus counters/gauges/histograms
 │   ├── organizer/                     # Smart auto-categorization of uploads
-│   ├── parser/                        # URL parsing, flag extraction, torrent parsing
-│   ├── queue/                         # Concurrency control, priorities, rate limits
-│   ├── recovery/                      # Task checkpoints & crash recovery
+│   ├── parser/                        # Reads the output of yt-dlp
+│   ├── queue/                         # Waiting tasks and rate limits
+│   ├── recovery/                      # Saves download progress
 │   ├── repository/                    # Data access layer (+ mocks for tests)
 │   ├── router/                        # Command & callback dispatch
 │   ├── service/                       # Core BotService: task lifecycle & workers
@@ -779,7 +810,7 @@ Zee-Mirror/
 │   ├── ytdlp/                         # Video extractor extensions
 │   └── drive/ · mega/ · telegram/     # Provider-specific integrations
 │
-├── web/                               # Lightweight dashboard (one static index.html)
+├── web/                               # Lightweight dashboard (static page and script)
 │
 ├── migrations/                        # Versioned SQL migrations (auto-applied on startup)
 │   ├── 00000N_*.up.sql                # Schema changes in order
@@ -1007,7 +1038,7 @@ Three **GitHub Actions** workflows ensure code quality on every push and PR:
 | Workflow | Trigger | What it does |
 |----------|---------|-------------|
 | **CI/CD** (`ci-cd.yml`) | PR to `main`, and before every publish and release | GolangCI-Lint → `govulncheck` security audit → Tests with `-race` + coverage summary |
-| **Docker Publish** (`docker-publish.yml`) | Push & PR to `main`, version tags | Build the Docker image. Outside PRs, publish it after the CI/CD checks pass |
+| **Docker Publish** (`docker-publish.yml`) | Push & PR to `main`, version tags | Build the Docker image and list known vulnerabilities in it (Trivy). Outside PRs, publish it after the CI/CD checks pass |
 | **Release** (`release.yml`) | Version tags | After the CI/CD checks pass, publish a Linux archive (binary, migrations, web page) with its checksum |
 
 > 🤖 **Dependabot** is configured for update PRs of Go modules, GitHub Actions, the Docker base images, and yt-dlp. Merge the yt-dlp PRs soon: old versions stop working on some sites.

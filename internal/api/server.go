@@ -7,9 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 	"zee-mirror/internal/metrics"
 	"zee-mirror/internal/router"
@@ -68,19 +65,7 @@ func (s *Server) Start() error {
 		slog.Info("Webhook endpoint registered at /api/telegram/webhook")
 	}
 
-	fs := http.FileServer(http.Dir("./dist"))
-	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api") {
-			path := filepath.Join("./dist", filepath.Clean("/"+r.URL.Path))
-			_, err := os.Stat(path)
-
-			if os.IsNotExist(err) {
-				http.ServeFile(w, r, "./dist/index.html")
-				return
-			}
-		}
-		fs.ServeHTTP(w, r)
-	}))
+	mux.Handle("/", http.FileServer(http.Dir("./dist")))
 
 	addr := fmt.Sprintf(":%d", s.Port)
 	slog.Info("Web Dashboard API starting", "addr", addr)
@@ -105,8 +90,13 @@ func (s *Server) Start() error {
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			globalRateLimiter.Cleanup()
+		for {
+			select {
+			case <-ticker.C:
+				globalRateLimiter.Cleanup()
+			case <-s.Hub.done:
+				return
+			}
 		}
 	}()
 
@@ -119,6 +109,7 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop(ctx context.Context) error {
+	s.Hub.Stop() // Shutdown does not close websockets
 	if s.httpServer != nil {
 		slog.Info("Shutting down Web Dashboard API Server...")
 		return s.httpServer.Shutdown(ctx)
@@ -130,7 +121,12 @@ func (s *Server) broadcastLoop() {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
-	for range ticker.C {
+	for {
+		select {
+		case <-ticker.C:
+		case <-s.Hub.done:
+			return
+		}
 		tasks := s.Service.TaskManager.GetActiveTasks()
 		metrics.ActiveTasks.Set(float64(len(tasks)))
 

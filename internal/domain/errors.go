@@ -13,6 +13,9 @@ var (
 	ErrNotFound       = errors.New("resource not found")
 	ErrDuplicateTask  = errors.New("active task already exists")
 	ErrLimitExceeded  = errors.New("daily usage limit exceeded")
+	ErrUserNotFound   = errors.New("user not found")
+	ErrQuotaExceeded  = errors.New("quota limit exceeded")
+	ErrInactive       = errors.New("account is inactive")
 	ErrInvalidInput   = errors.New("invalid input provided")
 	ErrInternal       = errors.New("internal server error")
 	ErrStorageFull    = errors.New("storage is full")
@@ -37,8 +40,8 @@ func (e *NetworkError) Error() string {
 	return fmt.Sprintf("network error accessing %s: %v", e.URL, e.Err)
 }
 
-func (e *NetworkError) Unwrap() error {
-	return ErrNetwork
+func (e *NetworkError) Unwrap() []error {
+	return []error{ErrNetwork, e.Err}
 }
 
 type StorageError struct {
@@ -50,8 +53,8 @@ func (e *StorageError) Error() string {
 	return fmt.Sprintf("storage error at %s: %v", e.Path, e.Err)
 }
 
-func (e *StorageError) Unwrap() error {
-	return ErrStorage
+func (e *StorageError) Unwrap() []error {
+	return []error{ErrStorage, e.Err}
 }
 
 type QuotaError struct {
@@ -64,8 +67,8 @@ func (e *QuotaError) Error() string {
 	return fmt.Sprintf("quota exceeded for user %d (limit: %d): %v", e.UserID, e.Limit, e.Err)
 }
 
-func (e *QuotaError) Unwrap() error {
-	return ErrQuota
+func (e *QuotaError) Unwrap() []error {
+	return []error{ErrQuota, e.Err}
 }
 
 type ExternalError struct {
@@ -82,8 +85,8 @@ func (e *ExternalError) Error() string {
 	return fmt.Sprintf("%s error (exit %d): %v", e.Tool, e.ExitCode, e.Err)
 }
 
-func (e *ExternalError) Unwrap() error {
-	return ErrExternal
+func (e *ExternalError) Unwrap() []error {
+	return []error{ErrExternal, e.Err}
 }
 
 func IsRetryable(err error) bool {
@@ -125,56 +128,20 @@ func CategorizeError(err error) error {
 
 	switch {
 	case strings.Contains(errMsg, "status=618"), strings.Contains(errMsg, "link expired"), strings.Contains(errMsg, "token expired"):
-		return fmt.Errorf("%w: %v", ErrLinkExpired, err)
+		return fmt.Errorf("%w: %w", ErrLinkExpired, err)
 	case strings.Contains(errMsg, "404"), strings.Contains(errMsg, "not found"):
-		return fmt.Errorf("%w: %v", ErrNotFound, err)
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
 	case strings.Contains(errMsg, "403"), strings.Contains(errMsg, "unauthorized"), strings.Contains(errMsg, "forbidden"):
-		return fmt.Errorf("%w: %v", ErrAuth, err)
+		return fmt.Errorf("%w: %w", ErrAuth, err)
 	case strings.Contains(errMsg, "quota"), strings.Contains(errMsg, "rate limit"), strings.Contains(errMsg, "too many requests"):
-		return fmt.Errorf("%w: %v", ErrQuota, err)
+		return fmt.Errorf("%w: %w", ErrQuota, err)
 	case strings.Contains(errMsg, "connection"), strings.Contains(errMsg, "timeout"), strings.Contains(errMsg, "dial"), strings.Contains(errMsg, "no route"):
-		return fmt.Errorf("%w: %v", ErrNetwork, err)
+		return fmt.Errorf("%w: %w", ErrNetwork, err)
 	case strings.Contains(errMsg, "disk"), strings.Contains(errMsg, "space"), strings.Contains(errMsg, "no space"), strings.Contains(errMsg, "permission denied"):
-		return fmt.Errorf("%w: %v", ErrStorage, err)
+		return fmt.Errorf("%w: %w", ErrStorage, err)
 	case strings.Contains(errMsg, "aria2"), strings.Contains(errMsg, "yt-dlp"), strings.Contains(errMsg, "rclone"):
-		return fmt.Errorf("%w: %v", ErrExternal, err)
+		return fmt.Errorf("%w: %w", ErrExternal, err)
 	default:
 		return err
 	}
-}
-
-func GetUserMessage(err error) string {
-	if err == nil {
-		return ""
-	}
-
-	if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrAuth) {
-		return "⚠️ Akses ditolak. Silakan hubungi pemilik bot."
-	}
-	if errors.Is(err, ErrDuplicateTask) {
-		return "🚫 Tugas yang sama sudah sedang berjalan."
-	}
-	if errors.Is(err, ErrLimitExceeded) || errors.Is(err, ErrQuota) {
-		return "📉 Limit harian Anda telah habis."
-	}
-	if errors.Is(err, ErrNotFound) {
-		return "🔍 File atau resource tidak ditemukan."
-	}
-	if errors.Is(err, ErrLinkExpired) {
-		return "🔗 Link sudah kedaluwarsa atau tidak valid. Silakan gunakan link baru."
-	}
-	if errors.Is(err, ErrInvalidInput) {
-		return "❓ Input tidak valid. Periksa kembali perintah Anda."
-	}
-	if errors.Is(err, ErrNetwork) {
-		return "🌐 Terjadi masalah koneksi jaringan. Silakan coba lagi."
-	}
-	if errors.Is(err, ErrStorage) {
-		return "💾 Terjadi masalah penyimpanan. Disk mungkin penuh."
-	}
-	if errors.Is(err, ErrExternal) {
-		return "🔧 Layanan eksternal sedang bermasalah. Coba lagi nanti."
-	}
-
-	return "❌ Terjadi kesalahan internal. Silakan coba lagi nanti."
 }

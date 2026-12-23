@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"zee-mirror/internal/domain"
@@ -60,13 +60,13 @@ func (s *Scheduler) run() {
 func (s *Scheduler) processDue(ctx context.Context) {
 	tasks, err := s.repo.GetPendingScheduled(ctx)
 	if err != nil {
-		log.Printf("scheduler: get pending: %v", err)
+		slog.Error("Failed to read the scheduled tasks", "error", err)
 		return
 	}
 
 	for _, st := range tasks {
 		if err := s.executeScheduled(ctx, st); err != nil {
-			log.Printf("scheduler: execute %s: %v", st.ID, err)
+			slog.Error("Failed to start a scheduled task", "error", err, "id", st.ID)
 			continue
 		}
 	}
@@ -115,7 +115,7 @@ func (s *Scheduler) fail(ctx context.Context, st domain.ScheduledTask, cause err
 	if s.manager.Bot != nil {
 		msg := tgbotapi.NewMessage(st.ChatID, fmt.Sprintf("Jadwal %s gagal dijalankan: %v\n%s", st.TaskType, cause, st.URL))
 		if _, err := s.manager.Bot.Send(msg); err != nil {
-			log.Printf("scheduler: notify %s: %v", st.ID, err)
+			slog.Error("Failed to report a scheduled task", "error", err, "id", st.ID)
 		}
 	}
 	return errors.Join(cause, s.repo.SetScheduledStatus(ctx, st.ID, "failed"))

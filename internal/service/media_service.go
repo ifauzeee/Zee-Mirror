@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"zee-mirror/internal/domain"
 
 	"zee-mirror/internal/config"
-	"zee-mirror/internal/errors"
 	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -115,7 +115,7 @@ func (s *MediaService) GenerateScreenshotsList(inputPath string, count int) ([]s
 	}
 
 	if len(screenshots) == 0 {
-		return nil, errors.ErrInternal
+		return nil, domain.ErrInternal
 	}
 
 	return screenshots, nil

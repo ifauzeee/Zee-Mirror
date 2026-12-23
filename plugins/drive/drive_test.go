@@ -1,7 +1,10 @@
 package drive
 
 import (
+	"strings"
 	"testing"
+
+	"zee-mirror/internal/config"
 )
 
 func TestConstructScrapeURL(t *testing.T) {
@@ -87,6 +90,19 @@ func TestCanHandle(t *testing.T) {
 	for _, c := range cases {
 		if got := e.CanHandle(c.url); got != c.want {
 			t.Errorf("CanHandle(%q) = %v, want %v", c.url, got, c.want)
+		}
+	}
+}
+
+func TestBuildRcloneDownloadArgs(t *testing.T) {
+	cfg := &config.Config{RcloneTransfers: "10"}
+	for want, isDir := range map[string]bool{
+		"backend copyid gdrive: ID /downloads/":      false,
+		"copy gdrive,root_folder_id=ID: /downloads/": true,
+	} {
+		args := buildRcloneDownloadArgs(cfg, "gdrive", "ID", "/downloads/", "/c", isDir)
+		if got := strings.Join(args, " "); !strings.HasPrefix(got, want+" --config /c ") {
+			t.Errorf("got %s", got)
 		}
 	}
 }

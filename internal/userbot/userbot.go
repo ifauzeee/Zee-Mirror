@@ -246,16 +246,16 @@ func (u *UserBot) DownloadFile(ctx context.Context, link string, outputDir strin
 		}
 	}
 
-	f, err := os.Create(outPath)
-	if err != nil {
-		return "", fmt.Errorf("failed to create file: %v", err)
-	}
-	defer f.Close()
-
 	location, err := getFileLocation(media)
 	if err != nil {
 		return "", err
 	}
+
+	f, err := os.Create(outPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to create file: %w", err)
+	}
+	defer f.Close()
 
 	pw := &ProgressWriter{
 		w:          f,
@@ -264,7 +264,7 @@ func (u *UserBot) DownloadFile(ctx context.Context, link string, outputDir strin
 	}
 
 	if _, err := dl.Download(u.Client.API(), location).Stream(ctx, pw); err != nil {
-		return "", fmt.Errorf("download failed: %v", err)
+		return "", fmt.Errorf("download failed: %w", err)
 	}
 
 	return outPath, nil

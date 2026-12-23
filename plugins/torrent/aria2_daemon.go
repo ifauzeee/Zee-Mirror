@@ -92,18 +92,18 @@ func (d *Aria2Daemon) launch() (*exec.Cmd, error) {
 	}
 
 	// #nosec G702 -- args are internal constants plus the RPC secret; no user input, no shell
-	cmd := execCommand(context.Background(), "aria2c", args...)
+	cmd := exec.CommandContext(context.Background(), "aria2c", args...)
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get aria2c stdout pipe: %v", err)
+		return nil, fmt.Errorf("failed to get aria2c stdout pipe: %w", err)
 	}
 	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get aria2c stderr pipe: %v", err)
+		return nil, fmt.Errorf("failed to get aria2c stderr pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("failed to start aria2c: %v", err)
+		return nil, fmt.Errorf("failed to start aria2c: %w", err)
 	}
 
 	go streamAria2Output(stdoutPipe, false)

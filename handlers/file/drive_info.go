@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -30,7 +29,7 @@ func handleDriveFileInfoDetailed(s *service.BotService, chatID int64, messageID 
 	// Only /share makes a file public.
 	link := ""
 	if s.Config.IndexURL != "" {
-		link = generateIndexLink(s, targetPath)
+		link = utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), targetPath)
 	} else {
 		link = s.RcloneUploader.CloudLink(ctx, targetPath)
 	}
@@ -47,33 +46,6 @@ func statDrive(ctx context.Context, s *service.BotService, targetPath string) (f
 		err = fmt.Errorf("%w: %s", domain.ErrNotFound, targetPath)
 	}
 	return file, err
-}
-
-func generateIndexLink(s *service.BotService, targetPath string) string {
-	targetPathSlash := strings.ReplaceAll(targetPath, "\\", "/")
-	rcloneDestSlash := strings.ReplaceAll(s.Config.Dest(), "\\", "/")
-	rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
-
-	var relPath string
-	if strings.HasPrefix(targetPathSlash, rcloneDestSlash) {
-		relPath = strings.TrimPrefix(targetPathSlash, rcloneDestSlash)
-	} else {
-		parts := strings.SplitN(targetPathSlash, ":", 2)
-		if len(parts) > 1 {
-			relPath = parts[1]
-		} else {
-			relPath = targetPathSlash
-		}
-	}
-
-	relPath = strings.TrimLeft(relPath, "/")
-	pathParts := strings.Split(relPath, "/")
-	for i, part := range pathParts {
-		pathParts[i] = url.PathEscape(part)
-	}
-	encodedPath := strings.Join(pathParts, "/")
-	baseURL := strings.TrimRight(s.Config.IndexURL, "/")
-	return fmt.Sprintf("%s/%s", baseURL, encodedPath)
 }
 
 func buildFileInfoMessage(relPath string, file service.DriveFile) string {

@@ -18,25 +18,20 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-func GetErrorMessage(title, content string) string {
-	return fmt.Sprintf("❌ *%s*\n\n%s", title, content)
-}
-
-func GetSuccessMessage(title, content string) string {
-	return fmt.Sprintf("✅ *%s*\n\n%s", title, content)
-}
-
 // begin saves the replied file and shows a status message. If it returns false, the user already has the reason.
 func begin(s *service.BotService, message *tgbotapi.Message, usage, status string) (inputPath string, sent tgbotapi.Message, ok bool) {
 	if !s.IsAuthorized(message.From.ID) {
 		return "", sent, false
 	}
 	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, GetErrorMessage("QUOTA EXCEEDED", utils.EscapeMarkdownV2(err.Error())))
+		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", utils.EscapeMarkdownV2(err.Error())))
 		return "", sent, false
 	}
 
-	fileID, fileName := s.GetFileFromMessage(message)
+	var fileID, fileName string
+	if message.ReplyToMessage != nil {
+		fileID, fileName, _ = s.ExtractFileFromReply(message.ReplyToMessage)
+	}
 	if fileID == "" {
 		s.Reply(message, "⚠️ *Format Salah*\n\n"+usage)
 		return "", sent, false
@@ -88,7 +83,7 @@ func offerUpload(s *service.BotService, sent tgbotapi.Message, title, outputPath
 			tgbotapi.NewInlineKeyboardButtonData("📤 Upload ke Drive", "media_m:"+s.StorePath(outputPath)),
 		),
 	)
-	s.EditMessageWithMarkup(sent.Chat.ID, sent.MessageID, GetSuccessMessage(title, content), &keyboard)
+	s.EditMessageWithMarkup(sent.Chat.ID, sent.MessageID, service.GetSuccessMessage(title, content), &keyboard)
 }
 
 // withSuffix returns the path of a result next to its input.
@@ -110,7 +105,7 @@ func HandleExtractAudio(s *service.BotService, message *tgbotapi.Message, _ stri
 	}
 
 	if hasAudio, err := s.HasAudioStream(inputPath); err != nil || !hasAudio {
-		s.EditMessage(sent.Chat.ID, sent.MessageID, GetErrorMessage("NO AUDIO", "Video ini tidak memiliki track audio untuk di\\-extract\\."))
+		s.EditMessage(sent.Chat.ID, sent.MessageID, service.GetErrorMessage("NO AUDIO", "Video ini tidak memiliki track audio untuk di\\-extract\\."))
 		return
 	}
 

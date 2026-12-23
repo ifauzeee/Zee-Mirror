@@ -23,6 +23,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"github.com/joho/godotenv"
 
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	_ "modernc.org/sqlite"
@@ -33,7 +34,10 @@ import (
 	_ "zee-mirror/plugins/ytdlp"
 )
 
+const dashboardPort = 8080
+
 func main() {
+	_ = godotenv.Load() // Docker passes the settings itself
 	cfg := config.LoadConfig()
 
 	if err := os.MkdirAll(cfg.ConfigDir, 0750); err != nil {
@@ -80,7 +84,7 @@ func main() {
 	botSvc := service.NewBotService(bot, cfg, db, db.DB)
 	go search.StartSearchSessionCleanup(botSvc.TaskManager.ShutdownChan)
 
-	apiServer := api.NewServer(botSvc, cfg.DashboardPort)
+	apiServer := api.NewServer(botSvc, dashboardPort)
 
 	r := router.NewRouter(botSvc)
 	setupRoutes(r)
@@ -103,14 +107,6 @@ func main() {
 		slog.Error("Failed to open the dashboard port", "error", err)
 		os.Exit(1)
 	}
-
-	go func() {
-		time.Sleep(2 * time.Second)
-		recovery := service.NewTaskRecovery(db, botSvc.TaskManager)
-		if err := recovery.RecoverIncompleteTasks(); err != nil {
-			slog.Warn("Failed to auto-recover tasks", "error", err)
-		}
-	}()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -157,7 +153,7 @@ func main() {
 
 	slog.Info("Initiating global shutdown sequence...")
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
 
 	if err := apiServer.Stop(shutdownCtx); err != nil {

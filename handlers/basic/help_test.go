@@ -1,27 +1,43 @@
 package basic
 
-import "testing"
+import (
+	"strings"
+	"testing"
 
-func TestNormalizeHelpAction(t *testing.T) {
-	tests := map[string]string{
-		"cat_download":   "download",
-		"sub_dl_general": "download",
-		"sub_dl_adv":     "download",
-		"cat_monitor":    "monitor",
-		"cat_files":      "files",
-		"cat_media":      "media",
-		"cat_task":       "task",
-		"cat_storage":    "storage",
-		"cat_admin":      "admin",
-		"cat_recovery":   "recovery",
-		"cat_settings":   "settings",
-		"cmd_lang":       "settings",
-		"unknown_thing":  "unknown_thing",
-		"":               "",
+	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+)
+
+func buttonData(kb tgbotapi.InlineKeyboardMarkup) string {
+	var data []string
+	for _, row := range kb.InlineKeyboard {
+		for _, button := range row {
+			data = append(data, *button.CallbackData)
+		}
 	}
-	for in, want := range tests {
-		if got := normalizeHelpAction(in); got != want {
-			t.Errorf("normalizeHelpAction(%q) = %q, want %q", in, got, want)
+	return strings.Join(data, " ")
+}
+
+func TestHelpPage(t *testing.T) {
+	SetRegisteredCommands([]HelpCommandEntry{
+		{Name: "ping", Category: "monitor", Description: "Check it", Detail: func() string { return "details" }},
+		{Name: "users", Category: "admin", Description: "List all (users)"},
+	})
+	t.Cleanup(func() { SetRegisteredCommands(nil) })
+
+	for action, want := range map[string]struct{ text, buttons string }{
+		"monitor":   {"MONITOR", "help:cmd_ping help:main"},
+		"cmd_ping":  {"details", "help:monitor"},
+		"cmd_users": {`List all \(users\)`, "help:admin"},
+		"all":       {"/ping", "help:main"},
+	} {
+		text, kb := helpPage("id", action)
+		if !strings.Contains(text, want.text) || buttonData(kb) != want.buttons {
+			t.Errorf("%s: got %q with buttons %q", action, text, buttonData(kb))
+		}
+	}
+	for _, action := range []string{"", "main", "cmd_gone", "cat_download"} {
+		if _, kb := helpPage("id", action); !strings.HasPrefix(buttonData(kb), "help:download help:monitor") {
+			t.Errorf("%q does not open the main menu", action)
 		}
 	}
 }

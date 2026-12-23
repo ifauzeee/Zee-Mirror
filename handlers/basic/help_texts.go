@@ -4,9 +4,11 @@ import (
 	"sort"
 	"strings"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/utils"
 )
 
 type HelpCommandEntry struct {
+	Detail      func() string
 	Name        string
 	Description string
 	Category    string
@@ -94,7 +96,7 @@ func GetHelpBatch() string {
 	return service.HelpDetailMessage(
 		"📦 BATCH",
 		"Download multiple URLs sekaligus dalam satu batch\\.",
-		"/batch\nURL1\nURL2\nURL3\n\n⚙️ *FLAGS OPSIONAL* \\(First Line\\)\n• `\\-name <name\\>` ─ Set nama batch\n• `\\-z` / `\\-zip` ─ Zip semua hasil\n• `\\-p <pass\\>` ─ Password zip\n• `\\-priority <1\\-10\\>` ─ Set prioritas\n\n✨ *FITUR*\n• Download parallel\n• Progress tracking per URL\n• Auto retry jika gagal",
+		"/batch\nURL1\nURL2\nURL3\n\n⚙️ *FLAGS OPSIONAL* \\(First Line\\)\n• `\\-name <name\\>` ─ Set nama batch\n• `\\-z` / `\\-zip` ─ Zip semua hasil\n• `\\-p <pass\\>` ─ Password zip\n\n✨ *FITUR*\n• Download parallel\n• Progress tracking per URL\n• Auto retry jika gagal",
 		"/batch\nhttps://file1\\.com/a\\.zip\nhttps://file2\\.com/b\\.zip\n\n`/batch \\-name Liburan \\-z`\n`https://photo\\.com/a\\.jpg`\n`https://photo\\.com/b\\.jpg`",
 		"",
 	)
@@ -154,7 +156,7 @@ func GetHelpLogs() string {
 	return service.HelpDetailMessage(
 		"📜 LOGS",
 		"Melihat log aktivitas bot\\.",
-		"• `/logs` ─ Lihat 50 baris terakhir\n• `/logs <n\\>` ─ Lihat n baris terakhir",
+		"• `/logs` ─ Lihat 50 baris terakhir\n• `/logs <n\\>` ─ Lihat n baris terakhir\n• `/logs file` ─ Kirim seluruh file log",
 		"`/logs` ─ Default 50 baris\n`/logs 100` ─ 100 baris terakhir\n`/logs 20` ─ 20 baris terakhir",
 		"",
 	)
@@ -410,36 +412,6 @@ func GetHelpSetAlertChannel() string {
 	)
 }
 
-func GetHelpSetLogChannel() string {
-	return service.HelpDetailMessage(
-		"📜 SET LOG CHANNEL",
-		"Mengatur channel khusus untuk dump log aktivitas\\.",
-		"• `/setlogchannel <channel\\_id\\>`",
-		"`/setlogchannel -1001234567890`",
-		"💡 *CATATAN:* ID channel biasanya dimulai dengan \\-100\\.",
-	)
-}
-
-func GetHelpRecover() string {
-	return service.HelpDetailMessage(
-		"🔄 RECOVER",
-		"Memulihkan task yang terhenti akibat restart bot\\.",
-		"• `/recover` ─ Pulihkan task",
-		"`/recover`",
-		"",
-	)
-}
-
-func GetHelpRecoveryStatus() string {
-	return service.HelpDetailMessage(
-		"📊 RECOVERY STATUS",
-		"Melihat statistik task yang bisa dipulihkan\\.",
-		"• `/recoverystatus` ─ Lihat status",
-		"`/recoverystatus`",
-		"",
-	)
-}
-
 func GetHelpSettings() string {
 	return service.HelpDetailMessage(
 		"⚙️ SETTINGS",
@@ -450,35 +422,9 @@ func GetHelpSettings() string {
 	)
 }
 
-func getHelpAllCommands() string {
-	return GenerateAllCommandsHelp(registeredCommands)
-}
-
-func escapeMarkdownV2(text string) string {
-	specialChars := []string{"_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!"}
-	result := text
-	for _, ch := range specialChars {
-		result = strings.ReplaceAll(result, ch, "\\"+ch)
-	}
-	return result
-}
-
 func GenerateAllCommandsHelp(commands []HelpCommandEntry) string {
 	if len(commands) == 0 {
 		return service.ProfessionalMessage("ALL COMMANDS", "📋 *DAFTAR SELURUH PERINTAH BOT*\n\nTidak ada command yang terdaftar\\.")
-	}
-
-	categoryOrder := []string{"download", "monitor", "files", "media", "task", "storage", "admin", "recovery", "general"}
-	categoryNames := map[string]string{
-		"download": "📥 DOWNLOAD",
-		"monitor":  "📊 MONITOR & SYSTEM",
-		"files":    "📁 STORAGE & FILES",
-		"media":    "🎞️ MEDIA TOOLS",
-		"task":     "📋 TASK MANAGEMENT",
-		"storage":  "💾 STORAGE",
-		"admin":    "👑 ADMINISTRATION",
-		"recovery": "🔧 RECOVERY",
-		"general":  "🛠️ GENERAL",
 	}
 
 	byCategory := make(map[string][]HelpCommandEntry)
@@ -495,13 +441,13 @@ func GenerateAllCommandsHelp(commands []HelpCommandEntry) string {
 	var sb strings.Builder
 	sb.WriteString("📋 *DAFTAR SELURUH PERINTAH BOT*\n")
 
-	for _, cat := range categoryOrder {
-		cmds, ok := byCategory[cat]
-		if !ok || len(cmds) == 0 {
+	for _, cat := range helpCategories {
+		cmds := byCategory[cat.key]
+		if len(cmds) == 0 {
 			continue
 		}
 		sb.WriteString("\n")
-		sb.WriteString(categoryNames[cat])
+		sb.WriteString(cat.title)
 		sb.WriteString("\n")
 		for _, cmd := range cmds {
 			sb.WriteString("• `/")
@@ -519,7 +465,7 @@ func GenerateAllCommandsHelp(commands []HelpCommandEntry) string {
 				sb.WriteString("\\)")
 			}
 			sb.WriteString(" ─ ")
-			sb.WriteString(escapeMarkdownV2(cmd.Description))
+			sb.WriteString(utils.EscapeMarkdownV2(cmd.Description))
 			sb.WriteString("\n")
 		}
 	}
@@ -533,6 +479,76 @@ func GetHelpNotify() string {
 		"Mendaftarkan URL webhook untuk notifikasi otomatis saat task selesai atau gagal.",
 		"`/notify <webhook_url>` — Daftarkan webhook",
 		"`/notify off` — Hapus webhook",
+		"",
+	)
+}
+
+func GetHelpSchedule() string {
+	return service.HelpDetailMessage(
+		"📅 SCHEDULE",
+		"Menjalankan task pada jam tertentu.",
+		"`/schedule <type> <HH:MM> <url> [nama]`\n\nType: mirror, zip, unzip, mp3, audio, video",
+		"`/schedule mirror 02:00 https://example.com/file.zip`",
+		"",
+	)
+}
+
+func GetHelpLang() string {
+	return service.HelpDetailMessage(
+		"🌐 LANGUAGE",
+		"Mengganti bahasa bot untuk Anda sendiri.",
+		"`/lang` ─ Pilih bahasa lewat tombol",
+		"`/lang`",
+		"",
+	)
+}
+
+func GetHelpJoin() string {
+	return service.HelpDetailMessage(
+		"📢 JOIN",
+		"Memasukkan userbot ke channel privat supaya filenya bisa diunduh. Hanya untuk Owner.",
+		"`/join <link invite>`",
+		"`/join https://t.me/+AbCdEf123`",
+		"",
+	)
+}
+
+func GetHelpRemoveUser() string {
+	return service.HelpDetailMessage(
+		"🗑️ REMOVE USER",
+		"Menghapus user dari database, termasuk jadwalnya yang belum jalan.",
+		"`/removeuser <user_id>` atau reply ke user",
+		"`/removeuser 123456789`",
+		"",
+	)
+}
+
+func GetHelpSetRole() string {
+	return service.HelpDetailMessage(
+		"👤 SET ROLE",
+		"Mengubah role user.",
+		"`/setrole <user_id> <role>` atau reply ke user\n\nRole: admin, authorized, user",
+		"`/setrole 123456789 admin`",
+		"",
+	)
+}
+
+func GetHelpSetLimit() string {
+	return service.HelpDetailMessage(
+		"📏 SET LIMIT",
+		"Mengatur batas harian user. Gunakan -1 untuk tanpa batas.",
+		"`/setlimit <user_id> <jumlah task> <bandwidth>`",
+		"`/setlimit 123456789 10 50GB`",
+		"",
+	)
+}
+
+func GetHelpSetExpire() string {
+	return service.HelpDetailMessage(
+		"⏰ SET EXPIRE",
+		"Mengatur masa aktif user dalam hari. Gunakan -1 untuk tanpa batas.",
+		"`/setexpire <user_id> <hari>`",
+		"`/setexpire 123456789 30`",
 		"",
 	)
 }

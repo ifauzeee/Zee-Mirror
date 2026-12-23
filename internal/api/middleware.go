@@ -2,8 +2,6 @@ package api
 
 import (
 	"compress/gzip"
-	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -24,8 +22,6 @@ type gzipResponseWriter struct {
 func (w gzipResponseWriter) Write(b []byte) (int, error) {
 	return w.Writer.Write(b)
 }
-
-type contextKey string
 
 type apiRateLimiter struct {
 	requests map[string]*rateEntry
@@ -115,16 +111,6 @@ func getClientIP(r *http.Request) string {
 
 func globalMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reqID := r.Header.Get("X-Request-ID")
-		if reqID == "" {
-			reqID = fmt.Sprintf("req-%d", time.Now().UnixNano())
-		}
-		w.Header().Set("X-Request-ID", reqID)
-
-		const requestIDKey contextKey = "RequestID"
-		ctx := context.WithValue(r.Context(), requestIDKey, reqID)
-		r = r.WithContext(ctx)
-
 		// Telegram sends every update from a few IPs and would be throttled by the per-IP limit.
 		if r.URL.Path == "/api/telegram/webhook" {
 			next.ServeHTTP(w, r)
@@ -172,11 +158,15 @@ func globalMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// The page only loads its own files. It uses inline styles, but no inline scripts.
+const contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("X-XSS-Protection", "1; mode=block")
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		next.ServeHTTP(w, r)

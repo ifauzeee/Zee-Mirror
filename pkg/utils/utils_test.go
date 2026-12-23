@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"time"
 	"zee-mirror/pkg/netguard"
@@ -98,17 +99,17 @@ func TestParseBytesString(t *testing.T) {
 		input    string
 		expected int64
 	}{
-		{"1.5GB", 1500000000},
-		{"500MB", 500000000},
-		{"100KB", 100000},
+		{"1.5GB", 1610612736},
+		{"500MB", 524288000},
+		{"100KB", 102400},
 		{"2048B", 2048},
 		{"1.25GiB", 1342177280},
 		{"256MiB", 268435456},
 		{"512KiB", 524288},
 		{"invalid", 0},
 		{"", 0},
-		{"10.5KB", 10500},
-		{"0.5MB", 500000},
+		{"10.5KB", 10752},
+		{"0.5MB", 524288},
 	}
 
 	for _, test := range tests {
@@ -609,6 +610,27 @@ func TestIsValidURLAndMagnet(t *testing.T) {
 	}
 }
 
+func TestSanitizeFileName_KeepsWholeLetters(t *testing.T) {
+	got := SanitizeFileName(strings.Repeat("あ", 100) + ".mp4")
+	if !utf8.ValidString(got) || len(got) > 200 || !strings.HasSuffix(got, "あ.mp4") {
+		t.Errorf("got %d bytes: %q", len(got), got)
+	}
+}
+
+func TestIndexLink(t *testing.T) {
+	for target, want := range map[string]string{
+		"gdrive:/Mirror/a b/c#.zip":  "https://index.example/a%20b/c%23.zip",
+		"gdrive:/Mirror":             "https://index.example/",
+		"gdrive:/MirrorOld/x":        "https://index.example/MirrorOld/x",
+		"other:/x/y":                 "https://index.example/x/y",
+		`gdrive:\Mirror\folder\file`: "https://index.example/folder/file",
+	} {
+		if got := IndexLink("https://index.example/", "gdrive:/Mirror/", target); got != want {
+			t.Errorf("%s: got %s, want %s", target, got, want)
+		}
+	}
+}
+
 func TestTruncateString(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -619,6 +641,8 @@ func TestTruncateString(t *testing.T) {
 		{"exactly10!", "exactly10!", 10},
 		{"a-very-long-name", "a-very-l…", 9},
 		{"abcdef", "abc", 3},
+		{"こんにちは世界", "こんに…", 4},
+		{"映画", "映画", 2},
 	}
 
 	for _, tt := range tests {

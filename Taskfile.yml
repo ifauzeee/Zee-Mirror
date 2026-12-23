@@ -61,8 +61,7 @@ tasks:
 
   check:
     cmds:
-      - task: tidy
-      - task: fmt
+      - go mod tidy -diff
       - task: vet
       - task: security
       - task: lint

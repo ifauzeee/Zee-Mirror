@@ -369,13 +369,9 @@ func isInCategory(filename, category string) bool {
 	return false
 }
 
-func IsVideoFile(filename string) bool { return isInCategory(filename, "🎥 Videos") }
+func IsAudioFile(filename string) bool { return isInCategory(filename, "🎵 Music") }
 
-func IsDocumentFile(filename string) bool {
-	return isInCategory(filename, "📄 Documents") ||
-		isInCategory(filename, "📊 Spreadsheets") ||
-		isInCategory(filename, "🖼️ Presentations")
-}
+func IsVideoFile(filename string) bool { return isInCategory(filename, "🎥 Videos") }
 
 func IsArchiveFile(filename string) bool { return isInCategory(filename, "📦 Archives") }
 
@@ -407,9 +403,4 @@ func LooksLikeArchive(path string) bool {
 		return false
 	}
 	return string(ustar) == "ustar"
-}
-
-func IsTorrentFile(filename string) bool {
-	return isInCategory(filename, "🌊 Torrents") ||
-		strings.HasSuffix(strings.ToLower(filename), ".torrent")
 }

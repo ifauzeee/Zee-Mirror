@@ -64,7 +64,7 @@ func (e *Aria2Engine) Download(ctx context.Context, task *domain.Task, outputDir
 
 		content, readErr := os.ReadFile(filePath)
 		if readErr != nil {
-			return &domain.StorageError{Path: filePath, Err: fmt.Errorf("failed to read local torrent file: %v", readErr)}
+			return &domain.StorageError{Path: filePath, Err: fmt.Errorf("failed to read local torrent file: %w", readErr)}
 		}
 
 		encoded := base64.StdEncoding.EncodeToString(content)
@@ -74,7 +74,7 @@ func (e *Aria2Engine) Download(ctx context.Context, task *domain.Task, outputDir
 	}
 
 	if err != nil {
-		return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("aria2 rpc add failed: %v", err)}
+		return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("aria2 rpc add failed: %w", err)}
 	}
 
 	task.GID = gid
@@ -93,7 +93,7 @@ func (e *Aria2Engine) Download(ctx context.Context, task *domain.Task, outputDir
 			if err != nil {
 				failures++
 				if failures >= maxStatusFailures {
-					return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("aria2 stopped answering: %v", err)}
+					return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("aria2 stopped answering: %w", err)}
 				}
 				slog.Warn("Failed to read aria2 status", "gid", gid, "error", err)
 				continue

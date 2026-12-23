@@ -30,11 +30,6 @@ func (m *MockRepository) GetActive(ctx context.Context) ([]domain.TaskRecord, er
 	return args.Get(0).([]domain.TaskRecord), args.Error(1)
 }
 
-func (m *MockRepository) GetRecoverable(ctx context.Context) ([]domain.TaskRecord, error) {
-	args := m.Called(ctx)
-	return args.Get(0).([]domain.TaskRecord), args.Error(1)
-}
-
 func (m *MockRepository) UpdateStatus(ctx context.Context, id, status, err string) error {
 	args := m.Called(ctx, id, status, err)
 	return args.Error(0)

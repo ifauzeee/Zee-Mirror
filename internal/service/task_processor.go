@@ -383,7 +383,7 @@ func findDownloadedFile(dir string, quality string) string {
 
 func getLargest(paths []string) string {
 	var result string
-	var maxSize int64
+	maxSize := int64(-1) // an empty file counts too
 	for _, p := range paths {
 		if info, err := os.Stat(p); err == nil {
 			if info.Size() > maxSize {

@@ -159,7 +159,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 
 	var link string
 	if s.Config.IndexURL != "" {
-		link = generateIndexLink(s, targetPath)
+		link = utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), targetPath)
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

@@ -3,36 +3,9 @@ package database
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"log/slog"
 	"time"
 	"zee-mirror/internal/domain"
 )
-
-func (db *DB) GetRecoverable(ctx context.Context) ([]TaskRecord, error) {
-	query := fmt.Sprintf(`
-		SELECT `+taskColumns+` FROM tasks 
-		WHERE status IN ('downloading', 'uploading', 'queued', 'processing')
-		AND created_at > %s
-	`, db.nowMinusExpr("24 hours"))
-
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var tasks []TaskRecord
-	for rows.Next() {
-		t, err := scanTask(rows.Scan)
-		if err != nil {
-			slog.Error("Error scanning recoverable task", "error", err)
-			continue
-		}
-		tasks = append(tasks, *t)
-	}
-	return tasks, rows.Err()
-}
 
 func (db *DB) SaveCheckpoint(ctx context.Context, cp domain.TaskCheckpoint) error {
 	_, err := db.ExecContext(ctx, `

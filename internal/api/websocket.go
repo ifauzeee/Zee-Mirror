@@ -34,6 +34,10 @@ type Hub struct {
 
 	unregister chan *Client
 
+	done chan struct{}
+
+	stop sync.Once
+
 	mu sync.Mutex
 }
 
@@ -43,12 +47,21 @@ func NewHub() *Hub {
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		clients:    make(map[*Client]bool),
+		done:       make(chan struct{}),
 	}
 }
 
 func (h *Hub) Run() {
 	for {
 		select {
+		case <-h.done:
+			h.mu.Lock()
+			for client := range h.clients {
+				close(client.send) // writePump then says goodbye
+				delete(h.clients, client)
+			}
+			h.mu.Unlock()
+			return
 		case client := <-h.register:
 			h.mu.Lock()
 			h.clients[client] = true
@@ -75,6 +88,11 @@ func (h *Hub) Run() {
 	}
 }
 
+// Stop disconnects everybody and ends Run.
+func (h *Hub) Stop() {
+	h.stop.Do(func() { close(h.done) })
+}
+
 func (h *Hub) ClientCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -82,7 +100,10 @@ func (h *Hub) ClientCount() int {
 }
 
 func (h *Hub) Broadcast(message []byte) {
-	h.broadcast <- message
+	select {
+	case h.broadcast <- message:
+	case <-h.done:
+	}
 }
 
 type Client struct {
@@ -114,7 +135,12 @@ func (s *Server) handleWebsocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := &Client{hub: s.Hub, conn: conn, send: make(chan []byte, 256), expires: expires}
-	client.hub.register <- client
+	select {
+	case client.hub.register <- client:
+	case <-client.hub.done:
+		_ = conn.Close()
+		return
+	}
 
 	go client.writePump()
 	go client.readPump()
@@ -127,7 +153,10 @@ func closeUnauthorized(conn *websocket.Conn) {
 
 func (c *Client) readPump() {
 	defer func() {
-		c.hub.unregister <- c
+		select {
+		case c.hub.unregister <- c:
+		case <-c.hub.done:
+		}
 		_ = c.conn.Close()
 	}()
 	c.conn.SetReadLimit(512)

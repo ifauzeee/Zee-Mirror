@@ -117,8 +117,6 @@ type TaskManager struct {
 	ConfigDir            string
 	DownloadDir          string
 	Wg                   sync.WaitGroup
-	ActiveCount          int
-	MaxConcurrent        int
 	Mu                   sync.RWMutex
 	StatusMu             sync.Mutex
 	StopDuplicate        bool
@@ -133,7 +131,6 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 		Queue:                queue.NewPriorityQueue(),
 		QueueSignal:          make(chan struct{}, 1000),
 		RateLimiter:          queue.NewUserRateLimiterWithDB(5, 10, sqlDB),
-		MaxConcurrent:        cfg.MaxConcurrentDownloads,
 		Semaphore:            make(chan struct{}, cfg.MaxConcurrentDownloads),
 		DownloadDir:          cfg.DownloadDir,
 		ConfigDir:            cfg.ConfigDir,
@@ -186,18 +183,21 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 		}
 	}
 
-	for i := 0; i < cfg.MaxConcurrentDownloads; i++ {
-		go tm.worker(i)
+	tm.Scheduler = NewScheduler(db, tm)
+	return tm
+}
+
+// Start begins to run tasks, including those from before a restart. Everything ProcessTaskFunc uses must be
+// ready by then.
+func (tm *TaskManager) Start() {
+	for range tm.Config.MaxConcurrentDownloads {
+		go tm.worker()
 	}
 
 	go tm.startAutoRefresh()
 	go tm.startCleanup()
 	go tm.startRateLimitPersist()
-
-	tm.Scheduler = NewScheduler(db, tm)
 	tm.Scheduler.Start()
-
-	return tm
 }
 
 func (tm *TaskManager) startAutoRefresh() {
@@ -360,7 +360,7 @@ func (tm *TaskManager) validateTaskConstraints(n NewTask) error {
 
 func (tm *TaskManager) checkRate(userID int64) error {
 	if !tm.RateLimiter.Allow(userID) {
-		return fmt.Errorf("%w: limit 5 tasks/min exceeded", domain.ErrLimitExceeded)
+		return fmt.Errorf("%w: limit %d tasks/min exceeded", domain.ErrLimitExceeded, tm.RateLimiter.PerMinute())
 	}
 	return nil
 }
@@ -440,7 +440,7 @@ func (tm *TaskManager) add(task *Task) {
 	tm.Mu.Lock()
 	tm.Tasks[task.ID] = task
 	tm.Mu.Unlock()
-	_ = task.SaveToDB()
+	_ = task.SaveToDB() // logs its own error
 }
 
 func (tm *TaskManager) enqueue(task *Task, priority int) {
@@ -708,34 +708,22 @@ func (tm *TaskManager) CancelAllTasks() int {
 	return cancelledCount
 }
 
-func (tm *TaskManager) worker(_ int) {
+func (tm *TaskManager) worker() {
 	for {
 		select {
 		case <-tm.ShutdownChan:
 			return
 		case <-tm.QueueSignal:
-			item := tm.Queue.DequeueNonBlocking()
-			if item == nil {
-				continue
-			}
-			task, ok := item.(*Task)
+		}
+		// Until the queue is empty: signals are dropped while the channel is full.
+		for !tm.IsShuttingDown() {
+			task, ok := tm.Queue.DequeueNonBlocking().(*Task)
 			if !ok {
-				continue
+				break
 			}
-
-			tm.Semaphore <- struct{}{}
-
-			tm.Mu.Lock()
-			tm.ActiveCount++
-			tm.Mu.Unlock()
-
+			tm.Semaphore <- struct{}{} // shared with the items of batches
 			tm.runTask(task)
-
 			<-tm.Semaphore
-
-			tm.Mu.Lock()
-			tm.ActiveCount--
-			tm.Mu.Unlock()
 		}
 	}
 }
