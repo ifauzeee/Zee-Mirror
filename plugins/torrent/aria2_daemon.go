@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -75,7 +76,13 @@ func (d *Aria2Daemon) Start() error {
 func (d *Aria2Daemon) Stop() {
 	if d.Cmd != nil && d.Cmd.Process != nil {
 		slog.Info("Stopping aria2c daemon...")
-		_ = d.Cmd.Process.Kill()
+		// SIGTERM lets aria2 save its .aria2 control files; after a kill, downloads restart from the last autosave.
+		if err := d.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			_ = d.Cmd.Process.Kill()
+		}
+		kill := time.AfterFunc(10*time.Second, func() { _ = d.Cmd.Process.Kill() })
+		defer kill.Stop()
+		_ = d.Cmd.Wait()
 	}
 }
 

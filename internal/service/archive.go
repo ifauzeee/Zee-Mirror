@@ -83,7 +83,12 @@ func (s *BotService) createZipArchive(task *Task) error {
 		zipName = task.FileName + ".zip"
 	}
 
-	zipPath := filepath.Join(filepath.Dir(task.LocalPath), zipName)
+	// Own folder: a half-written zip next to the download would be picked up as the download on resume.
+	zipDir := filepath.Join(filepath.Dir(task.LocalPath), "_zip")
+	if err := os.MkdirAll(zipDir, 0750); err != nil {
+		return fmt.Errorf("%w: failed to create zip directory: %v", domain.ErrStorage, err)
+	}
+	zipPath := filepath.Join(zipDir, zipName)
 
 	args := []string{
 		"a",
@@ -119,7 +124,29 @@ func (s *BotService) createZipArchive(task *Task) error {
 	return nil
 }
 
+// interrupted reports whether a shutdown, not the user or an error, stopped the task.
+// Such a task keeps its status and files, and the next start resumes it.
+func (s *BotService) interrupted(task *Task) bool {
+	var done bool
+	task.Read(func() {
+		done = isTerminalStatus(task.Status)
+	})
+	return !done && s.TaskManager.IsShuttingDown()
+}
+
+func (s *BotService) failTask(task *Task, msg string) {
+	if s.interrupted(task) {
+		return
+	}
+	task.SetError(msg)
+	s.updateTaskStatus(task)
+}
+
 func (s *BotService) cleanupTask(task *Task) {
+	if s.interrupted(task) {
+		return
+	}
+
 	if s.TaskManager.CheckpointManager != nil {
 		if err := s.TaskManager.CheckpointManager.DeleteCheckpoint(task.ID); err != nil {
 			slog.Warn("Failed to delete checkpoint", "taskID", task.ID, "error", err)

@@ -244,7 +244,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
-			return nil
+			return ctx.Err()
 		}
 		if errorOutput != "" {
 			lines := strings.Split(errorOutput, "\n")
@@ -316,6 +316,7 @@ func (e *Engine) burnSubtitles(ctx context.Context, dir string) error {
 
 	cmd := execCommand(ctx, "ffmpeg", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(outputFile)
 		return fmt.Errorf("ffmpeg failed: %v, output: %s", err, string(out))
 	}
 

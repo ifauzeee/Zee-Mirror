@@ -81,8 +81,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 
 	driveName, isDir, driveSize, err := drive.GetDriveInfo(task.Ctx, driveID, configPath, remoteName, isFolderHint, task.URL)
 	if err != nil {
-		task.SetError(fmt.Sprintf("Gagal mendapatkan info Google Drive: %v", err))
-		s.updateTaskStatus(task)
+		s.failTask(task, fmt.Sprintf("Gagal mendapatkan info Google Drive: %v", err))
 		return
 	}
 
@@ -123,8 +122,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	slog.Info("Starting rclone clone", "taskID", task.ID, "args", strings.Join(args, " "))
 
 	if err := cmd.Start(); err != nil {
-		task.SetError(fmt.Sprintf("rclone failed to start: %v", err))
-		s.updateTaskStatus(task)
+		s.failTask(task, fmt.Sprintf("rclone failed to start: %v", err))
 		return
 	}
 
@@ -134,8 +132,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 		if task.Status == StatusCancelled {
 			return
 		}
-		task.SetError(fmt.Sprintf("rclone clone failed: %v", err))
-		s.updateTaskStatus(task)
+		s.failTask(task, fmt.Sprintf("rclone clone failed: %v", err))
 		return
 	}
 

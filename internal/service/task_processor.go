@@ -29,6 +29,9 @@ func (s *BotService) processTask(task *Task) {
 		slog.Info("Skipping cancelled task", "taskID", task.ID)
 		return
 	}
+	if s.TaskManager.IsShuttingDown() {
+		return
+	}
 
 	slog.Info("Starting task processing", "taskID", task.ID, "type", task.Type)
 
@@ -105,6 +108,15 @@ func (s *BotService) processTask(task *Task) {
 }
 
 func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, task *Task) {
+	// Later steps rename the task (x.mkv to x.mkv.zip); a resumed download must find its file again.
+	startName := task.FileName
+	defer func() {
+		if s.interrupted(task) {
+			task.Update(func() { task.FileName = startName })
+			_ = task.SaveToDB()
+		}
+	}()
+
 	slog.Info("Starting download engine", "taskID", task.ID, "type", task.Type, "url", task.URL)
 	task.SetStatus(StatusDownloading)
 	task.Update(func() {
@@ -180,6 +192,9 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 		s.cleanupTask(task)
 		return
 	}
+	if s.TaskManager.IsShuttingDown() {
+		return
+	}
 
 	task.LocalPath = findDownloadedFile(outputDir, task.Quality)
 	slog.Info("findDownloadedFile result", "taskID", task.ID, "localPath", task.LocalPath, "outputDir", outputDir)
@@ -195,8 +210,7 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 
 	if task.Unzip && (organizer.IsArchiveFile(task.LocalPath) || organizer.LooksLikeArchive(task.LocalPath)) {
 		if err := s.extractArchive(task); err != nil {
-			task.SetError(fmt.Sprintf("Extraction failed: %v", err))
-			s.updateTaskStatus(task)
+			s.failTask(task, fmt.Sprintf("Extraction failed: %v", err))
 			s.cleanupTask(task)
 			return
 		}
@@ -204,8 +218,7 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 
 	if task.Zip {
 		if err := s.createZipArchive(task); err != nil {
-			task.SetError(fmt.Sprintf("Compression failed: %v", err))
-			s.updateTaskStatus(task)
+			s.failTask(task, fmt.Sprintf("Compression failed: %v", err))
 			s.cleanupTask(task)
 			return
 		}
@@ -240,11 +253,11 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 			s.cleanupTask(task)
 			return
 		}
-		task.SetError(fmt.Sprintf("%v: Upload failed: %v", domain.ErrExternal, err))
+		s.failTask(task, fmt.Sprintf("%v: Upload failed: %v", domain.ErrExternal, err))
 	} else {
 		task.SetStatus(StatusCompleted)
+		s.updateTaskStatus(task)
 	}
-	s.updateTaskStatus(task)
 	s.cleanupTask(task)
 	s.HandleAutoDelete(task)
 }

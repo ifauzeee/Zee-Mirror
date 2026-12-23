@@ -186,6 +186,7 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 						CreatedAt:      rt.CreatedAt,
 						Zip:            rt.Zip,
 						Unzip:          rt.Unzip,
+						Quality:        rt.Quality,
 						Password:       rt.Password,
 						Error:          rt.Error,
 						Ctx:            taskCtx,
