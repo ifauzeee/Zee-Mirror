@@ -11,18 +11,26 @@ import (
 
 type TaskRecord = domain.TaskRecord
 
-const taskColumns = "id, gid, type, status, url, file_name, local_path, remote_path, remote_url, total_size, downloaded_size, uploaded_size, chat_id, user_id, created_at, completed_at, zip, unzip, password, error, retries, quality, md5, notify_url"
+const taskColumns = "id, gid, type, status, url, file_name, local_path, remote_path, remote_url, total_size, downloaded_size, uploaded_size, chat_id, user_id, created_at, completed_at, zip, unzip, password, error, retries, quality, md5, notify_url, orig_file_name, subtitle_langs, hardsub, dest, dest2, message_id, reply_message_id, playlist_index, playlist_count"
+
+// scanTask reads one taskColumns row; scan is the Scan method of a row or rows.
+func scanTask(scan func(dest ...any) error) (*TaskRecord, error) {
+	t := &TaskRecord{}
+	err := scan(
+		&t.ID, &t.GID, &t.Type, &t.Status, &t.URL, &t.FileName, &t.LocalPath, &t.RemotePath, &t.RemoteURL,
+		&t.TotalSize, &t.DownloadedSize, &t.UploadedSize, &t.ChatID, &t.UserID, &t.CreatedAt,
+		&t.CompletedAt, &t.Zip, &t.Unzip, &t.Password, &t.Error, &t.RetryCount, &t.Quality, &t.MD5, &t.NotifyURL,
+		&t.OrigFileName, &t.SubtitleLangs, &t.Hardsub, &t.Dest, &t.Dest2, &t.MessageID, &t.ReplyMessageID,
+		&t.PlaylistIndex, &t.PlaylistCount,
+	)
+	return t, err
+}
 
 func (db *DB) GetCompletedTaskByURL(ctx context.Context, url, quality string) (*TaskRecord, error) {
-	tr := &TaskRecord{}
-	err := db.QueryRowContext(ctx, `
+	tr, err := scanTask(db.QueryRowContext(ctx, `
 		SELECT `+taskColumns+` FROM tasks WHERE url = $1 AND quality = $2 AND status = 'completed'
 		ORDER BY created_at DESC LIMIT 1
-	`, url, quality).Scan(
-		&tr.ID, &tr.GID, &tr.Type, &tr.Status, &tr.URL, &tr.FileName, &tr.LocalPath, &tr.RemotePath, &tr.RemoteURL,
-		&tr.TotalSize, &tr.DownloadedSize, &tr.UploadedSize, &tr.ChatID, &tr.UserID,
-		&tr.CreatedAt, &tr.CompletedAt, &tr.Zip, &tr.Unzip, &tr.Password, &tr.Error, &tr.RetryCount, &tr.Quality, &tr.MD5, &tr.NotifyURL,
-	)
+	`, url, quality).Scan)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -37,8 +45,11 @@ func (db *DB) Save(ctx context.Context, t TaskRecord) error {
 		INSERT INTO tasks (
 			id, gid, type, status, url, file_name, local_path, remote_path, remote_url,
 			total_size, downloaded_size, uploaded_size, chat_id, user_id, created_at,
-			completed_at, zip, unzip, password, error, retries, quality, notify_url
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+			completed_at, zip, unzip, password, error, retries, quality, notify_url,
+			orig_file_name, subtitle_langs, hardsub, dest, dest2, message_id, reply_message_id,
+			playlist_index, playlist_count
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
+			$24, $25, $26, $27, $28, $29, $30, $31, $32)
 		ON CONFLICT(id) DO UPDATE SET
 			gid = excluded.gid,
 			status = excluded.status,
@@ -52,17 +63,19 @@ func (db *DB) Save(ctx context.Context, t TaskRecord) error {
 			completed_at = excluded.completed_at,
 			error = excluded.error,
 			retries = excluded.retries,
-			quality = excluded.quality
+			quality = excluded.quality,
+			dest = excluded.dest,
+			dest2 = excluded.dest2
 	`, t.ID, t.GID, t.Type, t.Status, t.URL, t.FileName, t.LocalPath, t.RemotePath, t.RemoteURL,
 		t.TotalSize, t.DownloadedSize, t.UploadedSize, t.ChatID, t.UserID, t.CreatedAt,
-		t.CompletedAt, t.Zip, t.Unzip, t.Password, t.Error, t.RetryCount, t.Quality, t.NotifyURL)
+		t.CompletedAt, t.Zip, t.Unzip, t.Password, t.Error, t.RetryCount, t.Quality, t.NotifyURL,
+		t.OrigFileName, t.SubtitleLangs, t.Hardsub, t.Dest, t.Dest2, t.MessageID, t.ReplyMessageID,
+		t.PlaylistIndex, t.PlaylistCount)
 	return err
 }
 
-const allTaskColumns = "id, gid, type, status, url, file_name, local_path, remote_path, remote_url, total_size, downloaded_size, uploaded_size, chat_id, user_id, created_at, completed_at, zip, unzip, password, error, retries, quality, md5, notify_url"
-
 func (db *DB) GetActive(ctx context.Context) ([]TaskRecord, error) {
-	rows, err := db.QueryContext(ctx, "SELECT "+allTaskColumns+" FROM tasks WHERE status NOT IN ('completed', 'failed', 'cancelled')")
+	rows, err := db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE status NOT IN ('completed', 'failed', 'cancelled', 'expired')")
 	if err != nil {
 		return nil, err
 	}
@@ -70,30 +83,20 @@ func (db *DB) GetActive(ctx context.Context) ([]TaskRecord, error) {
 
 	var tasks []TaskRecord
 	for rows.Next() {
-		var t TaskRecord
-		err := rows.Scan(
-			&t.ID, &t.GID, &t.Type, &t.Status, &t.URL, &t.FileName, &t.LocalPath, &t.RemotePath, &t.RemoteURL,
-			&t.TotalSize, &t.DownloadedSize, &t.UploadedSize, &t.ChatID, &t.UserID, &t.CreatedAt,
-			&t.CompletedAt, &t.Zip, &t.Unzip, &t.Password, &t.Error, &t.RetryCount, &t.Quality, &t.MD5, &t.NotifyURL,
-		)
+		t, err := scanTask(rows.Scan)
 		if err != nil {
 			slog.Error("Error scanning task", "error", err)
 			continue
 		}
-		tasks = append(tasks, t)
+		tasks = append(tasks, *t)
 	}
 	return tasks, nil
 }
 
 func (db *DB) GetTaskByID(ctx context.Context, id string) (*TaskRecord, error) {
-	tr := &TaskRecord{}
-	err := db.QueryRowContext(ctx, `
+	tr, err := scanTask(db.QueryRowContext(ctx, `
 		SELECT `+taskColumns+` FROM tasks WHERE id = $1
-	`, id).Scan(
-		&tr.ID, &tr.GID, &tr.Type, &tr.Status, &tr.URL, &tr.FileName, &tr.LocalPath, &tr.RemotePath, &tr.RemoteURL,
-		&tr.TotalSize, &tr.DownloadedSize, &tr.UploadedSize, &tr.ChatID, &tr.UserID,
-		&tr.CreatedAt, &tr.CompletedAt, &tr.Zip, &tr.Unzip, &tr.Password, &tr.Error, &tr.RetryCount, &tr.Quality, &tr.MD5, &tr.NotifyURL,
-	)
+	`, id).Scan)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, domain.ErrNotFound
@@ -113,12 +116,12 @@ func (db *DB) UpdateMD5(ctx context.Context, id, md5 string) error {
 	return err
 }
 func (db *DB) SetNotifyURLByUser(ctx context.Context, userID int64, url string) error {
-	_, err := db.ExecContext(ctx, "UPDATE tasks SET notify_url=$1 WHERE user_id=$2 AND status NOT IN ('completed','failed','cancelled')", url, userID)
+	_, err := db.ExecContext(ctx, "UPDATE tasks SET notify_url=$1 WHERE user_id=$2 AND status NOT IN ('completed','failed','cancelled','expired')", url, userID)
 	return err
 }
 
 func (db *DB) DeleteOld(ctx context.Context, before string) (int, error) {
-	result, err := db.ExecContext(ctx, "DELETE FROM tasks WHERE status IN ('completed', 'failed', 'cancelled') AND created_at < $1", before)
+	result, err := db.ExecContext(ctx, "DELETE FROM tasks WHERE status IN ('completed', 'failed', 'cancelled', 'expired') AND created_at < $1", before)
 	if err != nil {
 		return 0, err
 	}

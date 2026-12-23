@@ -113,14 +113,21 @@ type TaskRecord struct {
 	Error          string
 	Quality        string
 	MD5            string
+	OrigFileName   string
+	SubtitleLangs  string
 	TotalSize      int64
 	DownloadedSize int64
 	UploadedSize   int64
 	ChatID         int64
 	UserID         int64
 	RetryCount     int
+	MessageID      int
+	ReplyMessageID int
+	PlaylistIndex  int
+	PlaylistCount  int
 	Zip            bool
 	Unzip          bool
+	Hardsub        bool
 }
 
 type UserStats struct {

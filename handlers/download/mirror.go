@@ -64,6 +64,7 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 			if len(parts) > 1 {
 				task.Dest2 = parts[1]
 			}
+			_ = task.SaveToDB()
 		}
 		slog.Info("Mirror task created", "taskID", task.ID, "url", url)
 
@@ -143,6 +144,7 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 			if len(parts) > 1 {
 				task.Dest2 = parts[1]
 			}
+			_ = task.SaveToDB()
 		}
 		slog.Info("Leech task created", "taskID", task.ID, "url", url)
 

@@ -1,0 +1,9 @@
+ALTER TABLE tasks DROP COLUMN orig_file_name;
+ALTER TABLE tasks DROP COLUMN subtitle_langs;
+ALTER TABLE tasks DROP COLUMN hardsub;
+ALTER TABLE tasks DROP COLUMN dest;
+ALTER TABLE tasks DROP COLUMN dest2;
+ALTER TABLE tasks DROP COLUMN message_id;
+ALTER TABLE tasks DROP COLUMN reply_message_id;
+ALTER TABLE tasks DROP COLUMN playlist_index;
+ALTER TABLE tasks DROP COLUMN playlist_count;
