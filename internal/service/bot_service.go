@@ -192,6 +192,9 @@ func (s *BotService) Shutdown() {
 	if s.TaskManager != nil {
 		slog.Info("Shutting down TaskManager, cancelling active tasks...")
 
+		// Closed before cancelling, so tasks can tell a shutdown from a user cancel and keep their files.
+		close(s.TaskManager.ShutdownChan)
+
 		activeTasks := s.TaskManager.GetActiveTasks()
 		for _, task := range activeTasks {
 			if task.CancelFunc != nil {
@@ -199,7 +202,6 @@ func (s *BotService) Shutdown() {
 			}
 		}
 
-		close(s.TaskManager.ShutdownChan)
 		s.TaskManager.Wg.Wait()
 		slog.Info("All tasks stopped.")
 	}
