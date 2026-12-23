@@ -104,23 +104,24 @@ func ProfessionalMessage(title string, content string) string {
 		LineSeparator)
 }
 
+// HelpDetailMessage takes texts that are already MarkdownV2; only the title is plain.
 func HelpDetailMessage(lang, title, kegunaan, caraPakai, contoh, extra string) string {
 	content := ""
 
 	if kegunaan != "" {
-		content += i18n.Pick(lang, "📝 *KEGUNAAN*\n", "📝 *WHAT IT DOES*\n") + utils.EscapeMarkdownV2(kegunaan) + "\n\n"
+		content += i18n.Pick(lang, "📝 *KEGUNAAN*\n", "📝 *WHAT IT DOES*\n") + kegunaan + "\n\n"
 	}
 
 	if caraPakai != "" {
-		content += i18n.Pick(lang, "📌 *CARA PAKAI*\n", "📌 *HOW TO USE*\n") + utils.EscapeMarkdownV2(caraPakai) + "\n\n"
+		content += i18n.Pick(lang, "📌 *CARA PAKAI*\n", "📌 *HOW TO USE*\n") + caraPakai + "\n\n"
 	}
 
 	if contoh != "" {
-		content += i18n.Pick(lang, "💡 *CONTOH*\n", "💡 *EXAMPLES*\n") + utils.EscapeMarkdownV2(contoh)
+		content += i18n.Pick(lang, "💡 *CONTOH*\n", "💡 *EXAMPLES*\n") + contoh
 	}
 
 	if extra != "" {
-		content += "\n\n" + utils.EscapeMarkdownV2(extra)
+		content += "\n\n" + extra
 	}
 
 	return ProfessionalMessage(title, content)
