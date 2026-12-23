@@ -58,14 +58,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	bots, err := service.InitBots(cfg.BotTokens, cfg.TelegramAPI)
-	if err != nil || len(bots) == 0 {
-		slog.Error("Failed to initialize any bot instances", "error", err)
+	bot, err := service.NewBot(cfg.BotToken, cfg.TelegramAPI)
+	if err != nil {
+		slog.Error("Failed to initialize the bot", "error", err)
 		os.Exit(1)
 	}
 
-	primaryBot := bots[0].Bot
-	slog.Info("Authorized on account", "username", primaryBot.Self.UserName, "totalBots", len(bots))
+	slog.Info("Authorized on account", "username", bot.Self.UserName)
 
 	ub := userbot.GetInstance(cfg)
 	if err := ub.Start(); err != nil {
@@ -78,7 +77,7 @@ func main() {
 	}
 	defer aria2Daemon.Stop()
 
-	botSvc := service.NewBotService(primaryBot, cfg, db, db.DB)
+	botSvc := service.NewBotService(bot, cfg, db, db.DB)
 	go search.StartSearchSessionCleanup(botSvc.TaskManager.ShutdownChan)
 
 	sighup := make(chan os.Signal, 1)
@@ -100,7 +99,7 @@ func main() {
 
 	r := router.NewRouter(botSvc)
 	setupRoutes(r)
-	registerBotMenu(primaryBot, r)
+	registerBotMenu(bot, r)
 
 	r.RegisterMagnetHandler(func(s *service.BotService, m *tgbotapi.Message) {
 		text := m.Text
@@ -150,9 +149,7 @@ func main() {
 
 		if err := apiServer.SetupWebhook(); err != nil {
 			slog.Error("Failed to setup webhook, falling back to polling", "error", err)
-			for _, bi := range bots {
-				startPolling(ctx, bi.Bot, botSvc, r)
-			}
+			startPolling(ctx, bot, botSvc, r)
 		} else {
 			slog.Info("✅ Webhook mode active. Waiting for updates from Telegram...")
 			<-ctx.Done()
@@ -162,11 +159,9 @@ func main() {
 			}
 		}
 	} else {
-		slog.Info("📡 Starting in LONG POLLING mode", "botCount", len(bots))
+		slog.Info("📡 Starting in LONG POLLING mode")
 		_ = apiServer.RemoveWebhook()
-		for _, bi := range bots {
-			startPolling(ctx, bi.Bot, botSvc, r)
-		}
+		startPolling(ctx, bot, botSvc, r)
 	}
 
 	slog.Info("Initiating global shutdown sequence...")

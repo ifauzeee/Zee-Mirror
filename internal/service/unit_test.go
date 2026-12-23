@@ -30,21 +30,6 @@ func newTestTask(id, gid string, status TaskStatus, createdAt time.Time) *Task {
 	}
 }
 
-func TestMaskToken(t *testing.T) {
-	cases := []struct {
-		in   string
-		want string
-	}{
-		{"", "****"},
-		{"12345678", "****"},
-		{"123456789", "1234...6789"},
-		{"1234567890123456:ABCdefGHI", "1234...fGHI"},
-	}
-	for _, c := range cases {
-		assert.Equal(t, c.want, maskToken(c.in), "input %q", c.in)
-	}
-}
-
 func TestIsMediaMessage(t *testing.T) {
 	assert.False(t, IsMediaMessage(nil))
 	assert.False(t, IsMediaMessage(&tgbotapi.Message{}))

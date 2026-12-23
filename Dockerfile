@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o zee-mirror ./cmd/zee-mirror
 
 
-FROM alpine:3.20
+FROM alpine:3.25
 LABEL maintainer="Zee-Mirror Bot"
 LABEL description="Telegram Mirror/Leech Bot"
 
@@ -21,7 +21,7 @@ RUN apk add --no-cache \
     ffmpeg \
     python3 \
     py3-pip \
-    p7zip \
+    7zip \
     curl \
     unzip \
     nodejs \
