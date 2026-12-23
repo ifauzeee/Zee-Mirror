@@ -228,7 +228,7 @@ func NewTaskManager(bot *tgbotapi.BotAPI, cfg *config.Config, processTaskFunc fu
 	go tm.startRateLimitPersist()
 
 	tm.Scheduler = NewScheduler(db, tm)
-	tm.Scheduler.Start(context.Background())
+	tm.Scheduler.Start()
 
 	return tm
 }

@@ -33,8 +33,7 @@ func HandleSchedule(s *service.BotService, message *tgbotapi.Message, args strin
 		fileName = strings.Join(parts[3:], " ")
 	}
 
-	validTypes := map[string]bool{"mirror": true, "zip": true, "unzip": true, "mp3": true, "audio": true, "video": true}
-	if !validTypes[taskType] {
+	if _, _, ok := service.ScheduleTaskType(taskType); !ok {
 		s.Reply(message, fmt.Sprintf("Invalid type: %s. Valid: mirror, zip, unzip, mp3, audio, video", taskType))
 		return
 	}

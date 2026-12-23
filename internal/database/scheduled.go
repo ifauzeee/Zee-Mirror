@@ -55,6 +55,11 @@ func (db *DB) MarkScheduledDone(ctx context.Context, id, taskID string) error {
 	return err
 }
 
+func (db *DB) SetScheduledStatus(ctx context.Context, id, status string) error {
+	_, err := db.ExecContext(ctx, "UPDATE scheduled_tasks SET status=$1 WHERE id=$2", status, id)
+	return err
+}
+
 func (db *DB) DeleteScheduled(ctx context.Context, id string) error {
 	_, err := db.ExecContext(ctx, "DELETE FROM scheduled_tasks WHERE id=$1", id)
 	return err
