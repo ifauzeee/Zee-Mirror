@@ -97,8 +97,8 @@ func GetHelpBatch(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"📦 BATCH",
 		i18n.Pick(lang, "Download banyak URL sekaligus dalam satu batch\\.", "Downloads several URLs at once in one batch\\."),
-		i18n.Pick(lang, "/batch\nURL1\nURL2\nURL3\n\n⚙️ *FLAGS OPSIONAL* \\(baris pertama\\)\n• `\\-name <nama\\>` ─ Nama batch\n• `\\-z` / `\\-zip` ─ Zip semua hasil\n• `\\-p <pass\\>` ─ Password zip\n\n✨ *FITUR*\n• Download bersamaan\n• Progres setiap URL\n• Dicoba lagi otomatis jika gagal", "/batch\nURL1\nURL2\nURL3\n\n⚙️ *OPTIONAL FLAGS* \\(first line\\)\n• `\\-name <name\\>` ─ Name of the batch\n• `\\-z` / `\\-zip` ─ Zip all results\n• `\\-p <pass\\>` ─ Zip password\n\n✨ *FEATURES*\n• Parallel downloads\n• Progress per URL\n• Automatic retry after a failure"),
-		"/batch\nhttps://file1\\.com/a\\.zip\nhttps://file2\\.com/b\\.zip\n\n`/batch \\-name Liburan \\-z`\n`https://photo\\.com/a\\.jpg`\n`https://photo\\.com/b\\.jpg`",
+		i18n.Pick(lang, "```\n/batch\nURL1\nURL2\nURL3\n```\n\n⚙️ *FLAGS OPSIONAL* \\(baris pertama\\)\n• `\\-name <nama\\>` ─ Nama batch\n• `\\-z` / `\\-zip` ─ Zip semua hasil\n• `\\-p <pass\\>` ─ Password zip\n\n✨ *FITUR*\n• Download bersamaan\n• Progres setiap URL\n• Dicoba lagi otomatis jika gagal", "```\n/batch\nURL1\nURL2\nURL3\n```\n\n⚙️ *OPTIONAL FLAGS* \\(first line\\)\n• `\\-name <name\\>` ─ Name of the batch\n• `\\-z` / `\\-zip` ─ Zip all results\n• `\\-p <pass\\>` ─ Zip password\n\n✨ *FEATURES*\n• Parallel downloads\n• Progress per URL\n• Automatic retry after a failure"),
+		"```\n/batch\nhttps://file1.com/a.zip\nhttps://file2.com/b.zip\n```\n\n```\n/batch -name Liburan -z\nhttps://photo.com/a.jpg\nhttps://photo.com/b.jpg\n```",
 		"",
 	)
 }
@@ -267,8 +267,8 @@ func GetHelpThumbnail(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"🖼️ THUMBNAIL",
 		i18n.Pick(lang, "Membuat thumbnail dari video pada detik tertentu\\.", "Creates a thumbnail from a moment in a video\\."),
-		i18n.Pick(lang, "• Reply ke video dengan `/thumbnail [HH:MM:SS]`\n\n✨ *FITUR*\n• Bawaan: detik ke-5", "• Reply to a video with `/thumbnail [HH:MM:SS]`\n\n✨ *FEATURES*\n• Default: second 5"),
-		i18n.Pick(lang, "`/thumbnail` ─ Detik ke-5\n`/thumbnail 00:01:30` ─ Menit 1 detik 30", "`/thumbnail` ─ Second 5\n`/thumbnail 00:01:30` ─ Minute 1, second 30"),
+		i18n.Pick(lang, "• Reply ke video dengan `/thumbnail [HH:MM:SS]`\n\n✨ *FITUR*\n• Bawaan: detik ke\\-5", "• Reply to a video with `/thumbnail [HH:MM:SS]`\n\n✨ *FEATURES*\n• Default: second 5"),
+		i18n.Pick(lang, "`/thumbnail` ─ Detik ke\\-5\n`/thumbnail 00:01:30` ─ Menit 1 detik 30", "`/thumbnail` ─ Second 5\n`/thumbnail 00:01:30` ─ Minute 1, second 30"),
 		"",
 	)
 }
@@ -417,7 +417,7 @@ func GetHelpSettings(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"⚙️ SETTINGS",
 		i18n.Pick(lang, "Mengatur preferensi dan konfigurasi bot\\.", "Changes the preferences of the bot\\."),
-		i18n.Pick(lang, "• `/settings` ─ Buka menu pengaturan\n\n📋 *OPSI*\n• Hapus pesan otomatis\n• Mode bawaan\n• Kualitas YT-DLP\n• Bahasa", "• `/settings` ─ Open the settings menu\n\n📋 *OPTIONS*\n• Delete messages automatically\n• Default mode\n• YT-DLP quality\n• Language"),
+		i18n.Pick(lang, "• `/settings` ─ Buka menu pengaturan\n\n📋 *OPSI*\n• Hapus pesan otomatis\n• Mode bawaan\n• Kualitas YT\\-DLP\n• Bahasa", "• `/settings` ─ Open the settings menu\n\n📋 *OPTIONS*\n• Delete messages automatically\n• Default mode\n• YT\\-DLP quality\n• Language"),
 		"`/settings`",
 		"",
 	)
@@ -477,7 +477,7 @@ func GenerateAllCommandsHelp(lang string, commands []HelpCommandEntry) string {
 func GetHelpNotify(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"🔔 NOTIFY",
-		i18n.Pick(lang, "Mendaftarkan URL webhook untuk notifikasi otomatis saat task selesai atau gagal.", "Registers a webhook URL that is called when a task completes or fails."),
+		i18n.Pick(lang, "Mendaftarkan URL webhook untuk notifikasi otomatis saat task selesai atau gagal\\.", "Registers a webhook URL that is called when a task completes or fails\\."),
 		i18n.Pick(lang, "`/notify <webhook_url>` ─ Daftarkan webhook", "`/notify <webhook_url>` ─ Register a webhook"),
 		i18n.Pick(lang, "`/notify off` ─ Hapus webhook", "`/notify off` ─ Remove the webhook"),
 		"",
@@ -487,7 +487,7 @@ func GetHelpNotify(lang string) string {
 func GetHelpSchedule(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"📅 SCHEDULE",
-		i18n.Pick(lang, "Menjalankan task pada jam tertentu.", "Runs a task at a given time."),
+		i18n.Pick(lang, "Menjalankan task pada jam tertentu\\.", "Runs a task at a given time\\."),
 		i18n.Pick(lang, "`/schedule <jenis> <HH:MM> <url> [nama]`\n\nJenis: mirror, zip, unzip, mp3, audio, video", "`/schedule <type> <HH:MM> <url> [name]`\n\nType: mirror, zip, unzip, mp3, audio, video"),
 		"`/schedule mirror 02:00 https://example.com/file.zip`",
 		"",
@@ -497,7 +497,7 @@ func GetHelpSchedule(lang string) string {
 func GetHelpLang(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"🌐 LANGUAGE",
-		i18n.Pick(lang, "Mengganti bahasa bot untuk Anda sendiri.", "Changes the language of the bot for you only."),
+		i18n.Pick(lang, "Mengganti bahasa bot untuk Anda sendiri\\.", "Changes the language of the bot for you only\\."),
 		i18n.Pick(lang, "`/lang` ─ Pilih bahasa lewat tombol", "`/lang` ─ Choose the language with a button"),
 		"`/lang`",
 		"",
@@ -507,7 +507,7 @@ func GetHelpLang(lang string) string {
 func GetHelpJoin(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"📢 JOIN",
-		i18n.Pick(lang, "Memasukkan userbot ke channel privat supaya filenya bisa diunduh. Hanya untuk Owner.", "Lets the userbot join a private channel, so its files can be downloaded. Owner only."),
+		i18n.Pick(lang, "Memasukkan userbot ke channel privat supaya filenya bisa diunduh\\. Hanya untuk Owner\\.", "Lets the userbot join a private channel, so its files can be downloaded\\. Owner only\\."),
 		i18n.Pick(lang, "`/join <link invite>`", "`/join <invite link>`"),
 		"`/join https://t.me/+AbCdEf123`",
 		"",
@@ -517,7 +517,7 @@ func GetHelpJoin(lang string) string {
 func GetHelpRemoveUser(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"🗑️ REMOVE USER",
-		i18n.Pick(lang, "Menghapus user dari database, termasuk jadwalnya yang belum jalan.", "Removes a user from the database, along with their pending schedules."),
+		i18n.Pick(lang, "Menghapus user dari database, termasuk jadwalnya yang belum jalan\\.", "Removes a user from the database, along with their pending schedules\\."),
 		i18n.Pick(lang, "`/removeuser <user_id>` atau reply ke user", "`/removeuser <user_id>` or reply to a user"),
 		"`/removeuser 123456789`",
 		"",
@@ -527,7 +527,7 @@ func GetHelpRemoveUser(lang string) string {
 func GetHelpSetRole(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"👤 SET ROLE",
-		i18n.Pick(lang, "Mengubah role user.", "Changes the role of a user."),
+		i18n.Pick(lang, "Mengubah role user\\.", "Changes the role of a user\\."),
 		i18n.Pick(lang, "`/setrole <user_id> <role>` atau reply ke user\n\nRole: admin, authorized, user", "`/setrole <user_id> <role>` or reply to a user\n\nRole: admin, authorized, user"),
 		"`/setrole 123456789 admin`",
 		"",
@@ -537,7 +537,7 @@ func GetHelpSetRole(lang string) string {
 func GetHelpSetLimit(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"📏 SET LIMIT",
-		i18n.Pick(lang, "Mengatur batas harian user. Gunakan -1 untuk tanpa batas.", "Sets the daily limits of a user. Use -1 for no limit."),
+		i18n.Pick(lang, "Mengatur batas harian user\\. Gunakan \\-1 untuk tanpa batas\\.", "Sets the daily limits of a user\\. Use \\-1 for no limit\\."),
 		i18n.Pick(lang, "`/setlimit <user_id> <jumlah task> <bandwidth>`", "`/setlimit <user_id> <tasks> <bandwidth>`"),
 		"`/setlimit 123456789 10 50GB`",
 		"",
@@ -547,7 +547,7 @@ func GetHelpSetLimit(lang string) string {
 func GetHelpSetExpire(lang string) string {
 	return service.HelpDetailMessage(lang,
 		"⏰ SET EXPIRE",
-		i18n.Pick(lang, "Mengatur masa aktif user dalam hari. Gunakan -1 untuk tanpa batas.", "Sets how many days a user has access. Use -1 for no limit."),
+		i18n.Pick(lang, "Mengatur masa aktif user dalam hari\\. Gunakan \\-1 untuk tanpa batas\\.", "Sets how many days a user has access\\. Use \\-1 for no limit\\."),
 		i18n.Pick(lang, "`/setexpire <user_id> <hari>`", "`/setexpire <user_id> <days>`"),
 		"`/setexpire 123456789 30`",
 		"",
