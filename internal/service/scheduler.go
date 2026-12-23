@@ -95,22 +95,11 @@ func (s *Scheduler) executeScheduled(ctx context.Context, st domain.ScheduledTas
 		quality = st.Quality
 	}
 
-	task, err := s.manager.CreateTask(
-		taskType,
-		st.URL,
-		st.FileName,
-		st.ChatID,
-		0,
-		0,
-		st.UserID,
-		st.Zip,
-		st.Unzip,
-		st.Password,
-		quality,
-		0,
-		"",
-		false,
-	)
+	task, err := s.manager.CreateTask(NewTask{
+		Type: taskType, URL: st.URL, FileName: st.FileName, Quality: quality,
+		Zip: st.Zip, Unzip: st.Unzip, Password: st.Password,
+		ChatID: st.ChatID, UserID: st.UserID,
+	})
 	// The per-minute limit clears by itself, so this one is worth another try.
 	if errors.Is(err, domain.ErrLimitExceeded) {
 		return errors.Join(err, s.repo.SetScheduledStatus(ctx, st.ID, "pending"))

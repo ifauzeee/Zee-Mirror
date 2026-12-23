@@ -1,12 +1,10 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 
-	"zee-mirror/internal/domain"
 	"zee-mirror/internal/repository/mocks"
 )
 
@@ -88,7 +85,7 @@ func TestGetClientIP(t *testing.T) {
 	assert.Equal(t, "10.0.0.1", getClientIP(req))
 
 	trustProxyHeaders = true
-	assert.Equal(t, "1.2.3.4", getClientIP(req))
+	assert.Equal(t, "5.6.7.8", getClientIP(req), "the client can forge every address before the last one")
 	req.Header.Del("X-Forwarded-For")
 	assert.Equal(t, "10.0.0.2", getClientIP(req))
 }
@@ -188,49 +185,24 @@ func TestAuth_EmptyDashboardTokenNeverMatches(t *testing.T) {
 	assert.False(t, s.validDashboardToken(""))
 }
 
-type fakeAudit struct {
-	mu sync.Mutex
-	n  int
-	ch chan struct{}
-}
+func TestRequireAuth_AuditsOnlyAcceptedChanges(t *testing.T) {
+	s := newTestServer(t, "secret123")
+	repo := s.Service.DB.(*mocks.MockRepository)
+	repo.On("LogAudit", mock.Anything, mock.Anything).Return(nil)
+	handler := s.requireAuth(func(http.ResponseWriter, *http.Request) {})
 
-func (f *fakeAudit) LogAudit(context.Context, domain.AuditEntry) error {
-	f.mu.Lock()
-	f.n++
-	f.mu.Unlock()
-	f.ch <- struct{}{}
-	return nil
-}
-
-func TestMiddleware_AuditsOnlyChanges(t *testing.T) {
-	audit := &fakeAudit{ch: make(chan struct{}, 10)}
-	h := globalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}), "*", audit)
-
-	get := httptest.NewRequest("GET", "/assets/app.js", nil)
-	get.RemoteAddr = "203.0.113.20:1"
-	h.ServeHTTP(httptest.NewRecorder(), get)
-
-	post := httptest.NewRequest("POST", "/api/tasks", nil)
-	post.RemoteAddr = "203.0.113.20:1"
-	h.ServeHTTP(httptest.NewRecorder(), post)
-
-	select {
-	case <-audit.ch:
-	case <-time.After(2 * time.Second):
-		t.Fatal("POST should be audited")
+	for _, call := range [][2]string{{"GET", "secret123"}, {"POST", "wrong"}, {"POST", "secret123"}} {
+		req := httptest.NewRequest(call[0], "/api/tasks", nil)
+		req.Header.Set("X-API-Key", call[1])
+		handler(httptest.NewRecorder(), req)
 	}
-	time.Sleep(50 * time.Millisecond)
-	audit.mu.Lock()
-	defer audit.mu.Unlock()
-	assert.Equal(t, 1, audit.n, "GET must not be audited")
+	repo.AssertNumberOfCalls(t, "LogAudit", 1)
 }
 
 func TestMiddleware_WebhookNotRateLimited(t *testing.T) {
 	h := globalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), "*", nil)
+	}))
 
 	for i := 0; i < globalRateLimiter.limit+20; i++ {
 		req := httptest.NewRequest("POST", "/api/telegram/webhook", nil)

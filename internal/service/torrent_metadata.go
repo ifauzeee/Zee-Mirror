@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -77,10 +79,51 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 		return path, tmpDir, nil
 	}
 
+	if strings.HasPrefix(sessionURL, "http") {
+		s.addSessionStatus(sessionID, "🌐 Mengunduh file .torrent...")
+		tmpDir, err := os.MkdirTemp("", "torrent_meta_"+sessionID+"_")
+		if err != nil {
+			return "", "", fmt.Errorf("%w: failed to create temp dir: %v", domain.ErrStorage, err)
+		}
+		path := filepath.Join(tmpDir, "meta.torrent")
+		if err := downloadTorrentFile(sessionURL, path); err != nil {
+			_ = os.RemoveAll(tmpDir)
+			return "", "", err
+		}
+		return path, tmpDir, nil
+	}
+
 	s.addSessionStatus(sessionID, "📄 Memproses file .torrent lokal...")
 	urlStr := strings.TrimPrefix(sessionURL, "file://")
 	slog.Info("Using local torrent file", "sessionID", sessionID, "path", urlStr)
 	return urlStr, "", nil
+}
+
+const maxTorrentFile = 10 << 20
+
+func downloadTorrentFile(url, path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := netguard.Client(0).Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrExternal, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: torrent file: %s", domain.ErrExternal, resp.Status)
+	}
+	content, err := io.ReadAll(io.LimitReader(resp.Body, maxTorrentFile+1))
+	if err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrExternal, err)
+	}
+	if len(content) > maxTorrentFile {
+		return fmt.Errorf("%w: torrent file is larger than 10 MB", domain.ErrInvalidInput)
+	}
+	return os.WriteFile(path, content, 0o600)
 }
 
 func (s *BotService) fetchMagnetMetadata(sessionID, urlStr, tmpDir string) (string, error) {
@@ -102,6 +145,7 @@ func (s *BotService) fetchMagnetMetadata(sessionID, urlStr, tmpDir string) (stri
 		"--summary-interval=10",
 		"--all-proxy=" + netguard.ProxyURL(),
 		"--proxy-method=tunnel",
+		"--",
 		urlStr,
 	}
 

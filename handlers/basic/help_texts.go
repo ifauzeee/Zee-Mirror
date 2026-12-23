@@ -25,7 +25,7 @@ func GetHelpMirror() string {
 		"📥 MIRROR",
 		"Upload file dari URL langsung ke Google Drive\\.\nFile akan disimpan di cloud storage tanpa menyimpan di server\\.",
 		"• `/mirror` atau `/m` <URL\\> ─ Download dan upload ke Drive\n• Reply ke file dengan `/mirror`\n\n⚙️ *FLAGS OPSIONAL*\n• `\\-n <nama\\>` ─ Rename file\n• `\\-z` ─ Zip file sebelum upload\n• `\\-uz` ─ Unzip setelah download\n• `\\-p <pass\\>` ─ Password zip/unzip\n• `remote:/folder` ─ Tujuan upload",
-		"`/mirror https://example\\.com/file\\.zip`\n`/mirror \\-n \"My File\\.zip\" https://example\\.com/file\\.zip`\n`/mirror \\-z https://example\\.com/folder`\n`/mirror \\-uz \\-p secret https://file\\.rar`",
+		"`/mirror https://example\\.com/file\\.zip`\n`/mirror \\-n \"My File\\.zip\" https://example\\.com/file\\.zip`\n`/mirror \\-z https://example\\.com/folder`\n`/mirror \\-uz \\-p secret https://file\\.7z`",
 		"",
 	)
 }
@@ -35,7 +35,7 @@ func GetHelpLeech() string {
 		"📤 LEECH",
 		"Download file dari URL ke server bot\\.\nFile akan dikirim langsung ke chat Telegram setelah selesai\\.",
 		"• `/leech` atau `/l` <URL\\> ─ Download ke server\n• Reply ke file dengan `/leech`\n\n⚙️ *FLAGS OPSIONAL*\n• `\\-n <nama\\>` ─ Rename file\n• `\\-z` ─ Zip file sebelum kirim\n• `\\-uz` ─ Unzip setelah download\n• `\\-p <pass\\>` ─ Password zip/unzip",
-		"`/leech https://example\\.com/video\\.mp4`\n`/leech \\-n \"My Video\\.mp4\" https://example\\.com/video\\.mp4`\n`/leech \\-uz https://archive\\.rar`",
+		"`/leech https://example\\.com/video\\.mp4`\n`/leech \\-n \"My Video\\.mp4\" https://example\\.com/video\\.mp4`\n`/leech \\-uz https://archive\\.7z`",
 		"",
 	)
 }
@@ -104,7 +104,7 @@ func GetHelpSearch() string {
 	return service.HelpDetailMessage(
 		"🔍 SEARCH",
 		"Cari torrent dari berbagai sumber/tracker\\.",
-		"• `/search <keyword\\>` ─ Cari torrent\n\n✨ *FITUR*\n• Multi\\-tracker search\n• Filter hasil\n• Download langsung dari hasil",
+		"• `/search <keyword\\>` ─ Pilih sumber lalu cari\n• `/searchall <keyword\\>` ─ Cari di semua sumber\n\n✨ *FITUR*\n• Multi\\-tracker search\n• Filter hasil\n• Download langsung dari hasil",
 		"`/search ubuntu 22\\.04`\n`/search archlinux iso`",
 		"",
 	)
@@ -214,7 +214,7 @@ func GetHelpMv() string {
 	return service.HelpDetailMessage(
 		"📦 MOVE (MV)",
 		"Memindahkan file/folder ke lokasi lain atau ganti nama\\.",
-		"• `/mv <source\\> <destination\\>`",
+		"• `/mv <source\\> <destination\\>`\n• `/mv <source\\> | <destination\\>` ─ Untuk nama dengan spasi",
 		"`/mv file\\.zip Backup/`\n`/mv old\\.mp4 new\\.mp4`",
 		"",
 	)

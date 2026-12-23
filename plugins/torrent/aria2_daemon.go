@@ -6,45 +6,85 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"zee-mirror/pkg/netguard"
 )
 
 type Aria2Daemon struct {
-	Cmd       *exec.Cmd
-	ConfigDir string
-	Secret    string
+	stop          chan struct{}
+	stopped       chan struct{}
+	Secret        string
+	maxConcurrent int
+	stopOnce      sync.Once
 }
+
+var aria2RestartDelay = 2 * time.Second
 
 var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-func NewAria2Daemon(configDir, secret string) *Aria2Daemon {
-	return &Aria2Daemon{
-		ConfigDir: configDir,
-		Secret:    secret,
+func NewAria2Daemon(secret string, maxConcurrent int) *Aria2Daemon {
+	return &Aria2Daemon{Secret: secret, maxConcurrent: maxConcurrent, stop: make(chan struct{})}
+}
+
+// Start runs aria2 until Stop, and starts it again if it dies.
+func (d *Aria2Daemon) Start() error {
+	slog.Info("Starting aria2c daemon...")
+	cmd, err := d.launch()
+	if err != nil {
+		return err
+	}
+	d.stopped = make(chan struct{})
+	go d.supervise(cmd)
+
+	time.Sleep(2 * time.Second)
+	slog.Info("aria2c daemon started successfully")
+	return nil
+}
+
+func (d *Aria2Daemon) supervise(cmd *exec.Cmd) {
+	defer close(d.stopped)
+	for {
+		exited := make(chan error, 1)
+		if cmd != nil {
+			go func() { exited <- cmd.Wait() }()
+		} else {
+			exited <- fmt.Errorf("could not start")
+		}
+
+		select {
+		case <-d.stop:
+			if cmd != nil {
+				terminate(cmd, exited)
+			}
+			return
+		case err := <-exited:
+			slog.Error("aria2c stopped, starting it again", "error", err)
+		}
+
+		select {
+		case <-d.stop:
+			return
+		case <-time.After(aria2RestartDelay):
+		}
+		var err error
+		if cmd, err = d.launch(); err != nil {
+			slog.Error("Failed to restart aria2c", "error", err)
+			cmd = nil
+		}
 	}
 }
 
-func (d *Aria2Daemon) Start() error {
-	slog.Info("Starting aria2c daemon...")
-
-	sessionPath := filepath.Join(d.ConfigDir, "aria2.session")
-	_ = os.WriteFile(sessionPath, []byte(""), 0600)
-
+func (d *Aria2Daemon) launch() (*exec.Cmd, error) {
 	args := []string{
 		"--enable-rpc",
 		"--rpc-listen-all=false",
 		"--rpc-listen-port=6800",
-		"--save-session=" + sessionPath,
-		"--save-session-interval=60",
-		"--max-concurrent-downloads=3",
-		"--check-certificate=false",
+		fmt.Sprintf("--max-concurrent-downloads=%d", d.maxConcurrent),
 		"--rpc-secret=" + d.Secret,
 		"--all-proxy=" + netguard.ProxyURL(),
 		// ftp and BitTorrent trackers only work through a tunnel.
@@ -52,39 +92,43 @@ func (d *Aria2Daemon) Start() error {
 	}
 
 	// #nosec G702 -- args are internal constants plus the RPC secret; no user input, no shell
-	d.Cmd = execCommand(context.Background(), "aria2c", args...)
-	stdoutPipe, err := d.Cmd.StdoutPipe()
+	cmd := execCommand(context.Background(), "aria2c", args...)
+	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("failed to get aria2c stdout pipe: %v", err)
+		return nil, fmt.Errorf("failed to get aria2c stdout pipe: %v", err)
 	}
-	stderrPipe, err := d.Cmd.StderrPipe()
+	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
-		return fmt.Errorf("failed to get aria2c stderr pipe: %v", err)
+		return nil, fmt.Errorf("failed to get aria2c stderr pipe: %v", err)
 	}
 
-	if err := d.Cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start aria2c: %v", err)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("failed to start aria2c: %v", err)
 	}
 
 	go streamAria2Output(stdoutPipe, false)
 	go streamAria2Output(stderrPipe, true)
-
-	time.Sleep(2 * time.Second)
-	slog.Info("aria2c daemon started successfully")
-
-	return nil
+	return cmd, nil
 }
 
 func (d *Aria2Daemon) Stop() {
-	if d.Cmd != nil && d.Cmd.Process != nil {
-		slog.Info("Stopping aria2c daemon...")
-		// SIGTERM lets aria2 save its .aria2 control files; after a kill, downloads restart from the last autosave.
-		if err := d.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			_ = d.Cmd.Process.Kill()
-		}
-		kill := time.AfterFunc(10*time.Second, func() { _ = d.Cmd.Process.Kill() })
-		defer kill.Stop()
-		_ = d.Cmd.Wait()
+	d.stopOnce.Do(func() { close(d.stop) })
+	if d.stopped != nil {
+		<-d.stopped
+	}
+}
+
+func terminate(cmd *exec.Cmd, exited <-chan error) {
+	slog.Info("Stopping aria2c daemon...")
+	// SIGTERM lets aria2 save its .aria2 control files; after a kill, downloads restart from the last autosave.
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		_ = cmd.Process.Kill()
+	}
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		<-exited
 	}
 }
 

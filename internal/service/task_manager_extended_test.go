@@ -33,11 +33,10 @@ func newTestTaskManager(t *testing.T) (*service.TaskManager, *mocks.MockReposito
 
 func createTestTask(t *testing.T, tm *service.TaskManager, url string) *service.Task {
 	t.Helper()
-	task, err := tm.CreateTask(
-		service.TypeMirror, url, "file.zip",
-		12345, 1, 0, 123,
-		false, false, "", "", 0, "", false,
-	)
+	task, err := tm.CreateTask(service.NewTask{
+		Type: service.TypeMirror, URL: url, FileName: "file.zip",
+		ChatID: 12345, MessageID: 1, UserID: 123,
+	})
 	assert.NoError(t, err)
 	assert.NotNil(t, task)
 	return task
@@ -278,11 +277,10 @@ func TestTaskManager_CreateTask_DifferentTypes(t *testing.T) {
 	for _, tc := range types {
 		t.Run(tc.name, func(t *testing.T) {
 			tm, _ := newTestTaskManager(t)
-			task, err := tm.CreateTask(
-				tc.taskType, tc.url, "file.zip",
-				12345, 1, 0, 123,
-				false, false, "", "", 0, "", false,
-			)
+			task, err := tm.CreateTask(service.NewTask{
+				Type: tc.taskType, URL: tc.url, FileName: "file.zip",
+				ChatID: 12345, MessageID: 1, UserID: 123,
+			})
 			assert.NoError(t, err)
 			assert.NotNil(t, task)
 			assert.Equal(t, tc.taskType, task.Type)
@@ -294,11 +292,10 @@ func TestTaskManager_CreateTask_DifferentTypes(t *testing.T) {
 func TestTaskManager_CreateTask_WithFlags(t *testing.T) {
 	t.Run("WithZip", func(t *testing.T) {
 		tm, _ := newTestTaskManager(t)
-		task, err := tm.CreateTask(
-			service.TypeMirror, "http://example.com/file.zip", "file.zip",
-			12345, 1, 0, 123,
-			true, false, "mypassword", "", 0, "", false,
-		)
+		task, err := tm.CreateTask(service.NewTask{
+			Type: service.TypeMirror, URL: "http://example.com/file.zip", FileName: "file.zip",
+			ChatID: 12345, MessageID: 1, UserID: 123, Zip: true, Password: "mypassword",
+		})
 		assert.NoError(t, err)
 		assert.True(t, task.Zip)
 		assert.Equal(t, "mypassword", task.Password)
@@ -306,22 +303,20 @@ func TestTaskManager_CreateTask_WithFlags(t *testing.T) {
 
 	t.Run("WithUnzip", func(t *testing.T) {
 		tm, _ := newTestTaskManager(t)
-		task, err := tm.CreateTask(
-			service.TypeMirror, "http://example.com/file.zip", "file.zip",
-			12345, 1, 0, 123,
-			false, true, "", "", 0, "", false,
-		)
+		task, err := tm.CreateTask(service.NewTask{
+			Type: service.TypeMirror, URL: "http://example.com/file.zip", FileName: "file.zip",
+			ChatID: 12345, MessageID: 1, UserID: 123, Unzip: true,
+		})
 		assert.NoError(t, err)
 		assert.True(t, task.Unzip)
 	})
 
 	t.Run("WithQuality", func(t *testing.T) {
 		tm, _ := newTestTaskManager(t)
-		task, err := tm.CreateTask(
-			service.TypeYTDLP, "http://youtube.com/watch?v=abc", "video.mp4",
-			12345, 1, 0, 123,
-			false, false, "", "1080p", 0, "", false,
-		)
+		task, err := tm.CreateTask(service.NewTask{
+			Type: service.TypeYTDLP, URL: "http://youtube.com/watch?v=abc", FileName: "video.mp4",
+			ChatID: 12345, MessageID: 1, UserID: 123, Quality: "1080p",
+		})
 		assert.NoError(t, err)
 		assert.Equal(t, "1080p", task.Quality)
 	})

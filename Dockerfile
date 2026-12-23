@@ -14,6 +14,8 @@ FROM alpine:3.25
 LABEL maintainer="Zee-Mirror Bot"
 LABEL description="Telegram Mirror/Leech Bot"
 
+# Dependabot updates this file, and every update installs fresh packages below.
+COPY requirements.txt /tmp/requirements.txt
 RUN apk add --no-cache \
     ca-certificates \
     tzdata \
@@ -30,14 +32,12 @@ RUN apk add --no-cache \
     coreutils \
     expect && \
     apk add --no-cache --virtual .build-deps gcc musl-dev python3-dev && \
-    pip3 install --break-system-packages --no-cache-dir -U yt-dlp speedtest-cli && \
+    pip3 install --break-system-packages --no-cache-dir -r /tmp/requirements.txt && \
+    echo "--js-runtimes node" > /etc/yt-dlp.conf && \
     apk del .build-deps
 
 # gcc/musl-dev/python3-dev dipasang sebagai .build-deps sementara (untuk wheel builds),
 # lalu dihapus via apk del agar runtime image tetap ramping.
-# Menggunakan --no-cache-dir dan memastikan download versi terbaru setiap build
-# Cache bust for yt-dlp: 2026-06-16
-
 
 COPY --from=rclone/rclone:1.75.1 /usr/local/bin/rclone /usr/bin/rclone
 RUN chmod 755 /usr/bin/rclone

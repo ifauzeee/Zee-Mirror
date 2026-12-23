@@ -38,11 +38,17 @@ type BotService struct {
 	SQLDB          *sql.DB
 	pathCacheClean chan struct{}
 	PathCache      sync.Map
+	chatUser       sync.Map // last user who opened the status in a group
+}
+
+type cachedPath struct {
+	storedAt time.Time
+	path     string
 }
 
 func (s *BotService) StorePath(path string) string {
 	id := uuid.New().String()[:12]
-	s.PathCache.Store(id, path)
+	s.PathCache.Store(id, cachedPath{storedAt: time.Now(), path: path})
 	return id
 }
 
@@ -55,12 +61,18 @@ func (s *BotService) startPathCacheCleanup() {
 		case <-s.pathCacheClean:
 			return
 		case <-ticker.C:
-			s.PathCache.Range(func(key, _ any) bool {
-				s.PathCache.Delete(key)
-				return true
-			})
+			s.removeOldPaths()
 		}
 	}
+}
+
+func (s *BotService) removeOldPaths() {
+	s.PathCache.Range(func(key, value any) bool {
+		if time.Since(value.(cachedPath).storedAt) > menuLifetime {
+			s.PathCache.Delete(key)
+		}
+		return true
+	})
 }
 
 func (s *BotService) GetPath(id string) (string, bool) {
@@ -68,7 +80,7 @@ func (s *BotService) GetPath(id string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return val.(string), true
+	return val.(cachedPath).path, true
 }
 
 func NewBotService(bot *tgbotapi.BotAPI, cfg *config.Config, db repository.FullRepository, sqlDB *sql.DB) *BotService {
@@ -120,6 +132,11 @@ func NewBotService(bot *tgbotapi.BotAPI, cfg *config.Config, db repository.FullR
 	tm := NewTaskManager(bot, cfg, processFunc, refreshFunc, db, sqlDB, authService)
 	tm.StopDuplicate = cfg.StopDuplicate
 	s.TaskManager = tm
+	tm.OnCancel = func(task *Task) {
+		if snapshot := task.GetSnapshot(); snapshot.NotifyURL != "" {
+			go s.notifyTaskWebhook(snapshot)
+		}
+	}
 
 	var alertChannelID int64
 	if alertCh, err := db.Get(ctx, "alert_channel_id"); err == nil {

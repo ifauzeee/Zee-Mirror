@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"zee-mirror/internal/config"
 	"zee-mirror/internal/domain"
@@ -12,6 +13,7 @@ import (
 	"zee-mirror/internal/service"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -19,7 +21,6 @@ func newTestServer(t *testing.T, token string) *Server {
 	t.Helper()
 	cfg := &config.Config{
 		DashboardToken: token,
-		DashboardURL:   "http://localhost:8080",
 		DownloadDir:    t.TempDir(),
 	}
 	bot, _ := tgbotapi.NewBotAPI("fake:token")
@@ -33,108 +34,34 @@ func newTestServer(t *testing.T, token string) *Server {
 	return NewServer(svc, 0)
 }
 
-func TestAuth_MissingToken(t *testing.T) {
-	authFn := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			apiKey := r.Header.Get("X-API-Key")
-			if apiKey != "secret123" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			next(w, r)
-		}
-	}
-
-	req := httptest.NewRequest("GET", "/api/stats", nil)
-	rec := httptest.NewRecorder()
-	handler := authFn(func(w http.ResponseWriter, _ *http.Request) {
+func TestAuth_APIKey(t *testing.T) {
+	handler := newTestServer(t, "secret123").requireAuth(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", rec.Code)
+	for key, want := range map[string]int{"": http.StatusUnauthorized, "wrongtoken": http.StatusUnauthorized, "secret123": http.StatusOK} {
+		req := httptest.NewRequest("GET", "/api/stats", nil)
+		if key != "" {
+			req.Header.Set("X-API-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != want {
+			t.Errorf("key %q: expected %d, got %d", key, want, rec.Code)
+		}
 	}
 }
 
-func TestAuth_WrongToken(t *testing.T) {
-	authFn := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			apiKey := r.Header.Get("X-API-Key")
-			if apiKey != "secret123" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			next(w, r)
-		}
-	}
-
-	req := httptest.NewRequest("GET", "/api/stats", nil)
-	req.Header.Set("X-API-Key", "wrongtoken")
-	rec := httptest.NewRecorder()
-	handler := authFn(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401, got %d", rec.Code)
-	}
-}
-
-func TestAuth_CorrectToken(t *testing.T) {
-	authFn := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			apiKey := r.Header.Get("X-API-Key")
-			if apiKey != "secret123" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			next(w, r)
-		}
-	}
-
-	req := httptest.NewRequest("GET", "/api/stats", nil)
-	req.Header.Set("X-API-Key", "secret123")
-	rec := httptest.NewRecorder()
-	handler := authFn(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	handler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", rec.Code)
-	}
-}
-
-func TestCORS_WithDashboardURL(t *testing.T) {
-	allowedOrigin := "http://myserver.com"
+func TestNoCORSHeaders(t *testing.T) {
 	handler := globalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}), allowedOrigin, nil)
-
+	}))
 	req := httptest.NewRequest("GET", "/api/stats", nil)
-	req.Header.Set("Origin", "http://myserver.com")
+	req.Header.Set("Origin", "http://evil.example")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if origin := rec.Header().Get("Access-Control-Allow-Origin"); origin != "http://myserver.com" {
-		t.Errorf("expected origin http://myserver.com, got %s", origin)
-	}
-}
-
-func TestCORS_WildcardWhenNoURL(t *testing.T) {
-	allowedOrigin := "*"
-	handler := globalMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}), allowedOrigin, nil)
-
-	req := httptest.NewRequest("GET", "/api/stats", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if origin := rec.Header().Get("Access-Control-Allow-Origin"); origin != "*" {
-		t.Errorf("expected *, got %s", origin)
+	if origin := rec.Header().Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Errorf("other websites must not read the API, got %s", origin)
 	}
 }
 
@@ -211,20 +138,13 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestHealthEndpoint_NoAuth(t *testing.T) {
-	req := httptest.NewRequest("GET", "/api/health", nil)
+	s := newTestServer(t, "secret123")
 	rec := httptest.NewRecorder()
+	s.handleHealth(rec, httptest.NewRequest("GET", "/api/health", nil))
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
-
-	mux.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("health endpoint should not require auth, got %d", rec.Code)
+	// aria2 does not run in tests, and the answer must say so instead of "ok".
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "aria2 unavailable") {
+		t.Errorf("expected 503 for aria2 without asking for a token, got %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -242,27 +162,38 @@ func TestServer_Structure(t *testing.T) {
 	}
 }
 
-func TestWebSocket_NoToken(t *testing.T) {
+func TestWebSocket_NeedsTokenAsFirstMessage(t *testing.T) {
 	s := newTestServer(t, "secret123")
+	go s.Hub.Run()
+	srv := httptest.NewServer(http.HandlerFunc(s.handleWebsocket))
+	defer srv.Close()
 
-	req := httptest.NewRequest("GET", "/api/ws", nil)
-	rec := httptest.NewRecorder()
-
-	s.handleWebsocket(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401 for missing WS token, got %d", rec.Code)
+	dial := func(token string) *websocket.Conn {
+		conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"?token=secret123", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		t.Cleanup(func() { _ = conn.Close() })
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(token)); err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		return conn
 	}
-}
 
-func TestWebSocket_WrongToken(t *testing.T) {
-	s := newTestServer(t, "secret123")
-	req := httptest.NewRequest("GET", "/api/ws?token=wrong", nil)
-	rec := httptest.NewRecorder()
+	for _, token := range []string{"", "wrong"} {
+		if _, _, err := dial(token).ReadMessage(); !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
+			t.Errorf("token %q: expected a policy violation, got %v", token, err)
+		}
+	}
 
-	s.handleWebsocket(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("expected 401 for wrong WS token, got %d", rec.Code)
+	conn := dial("secret123")
+	for deadline := time.Now().Add(5 * time.Second); s.Hub.ClientCount() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.Hub.Broadcast([]byte("hello"))
+	if _, msg, err := conn.ReadMessage(); err != nil || string(msg) != "hello" {
+		t.Errorf("valid token should receive updates, got %q, %v", msg, err)
 	}
 }

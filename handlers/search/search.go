@@ -3,9 +3,11 @@ package search
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,56 +92,84 @@ func HandleSearch(s *service.BotService, message *tgbotapi.Message, args string)
 		return
 	}
 
-	query := args
-	isSearchAll := message.Command() == "searchall"
+	sessionID := uuid.New().String()[:12]
+	SearchMu.Lock()
+	SearchSessions[sessionID] = &Session{CreatedAt: time.Now(), Query: args}
+	SearchMu.Unlock()
 
-	if !isSearchAll {
-		msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔍 *Pencarian:* `%s`\n\nPilih provider torrent untuk mulai mencari:", utils.EscapeMarkdownV2(query)))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(msg)
+	if message.Command() != "searchall" {
+		s.SendOrEditMessage(message.Chat.ID, 0, providerText(args), providerKeyboard(sessionID))
 		return
 	}
 
-	sessionID := uuid.New().String()
-
-	SearchMu.Lock()
-	SearchSessions[sessionID] = &Session{
-		CreatedAt: time.Now(),
-		Query:     query,
-		Provider:  "All",
-		Results:   []Result{},
-		Page:      0,
-	}
-	SearchMu.Unlock()
-
-	msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔍 *Mencari* `%s` di semua sumber\\.\\.\\.", utils.EscapeMarkdownV2(query)))
-	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Send(msg)
+	sent, err := s.Send(tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔍 Mencari %s di semua sumber...", args)))
 	if err != nil {
 		slog.Error("Failed to send initial search message", "error", err)
 		return
 	}
+	go runSearch(s, sent.Chat.ID, sent.MessageID, sessionID, args, allProviders)
+}
 
-	go func() {
-		nyResults := scrapeNyaa(query)
-		pbResults := searchPirateBay(query)
-		slResults := searchSolidTorrents(query)
+const allProviders = "all"
 
-		var all []Result
-		all = append(all, nyResults...)
-		all = append(all, pbResults...)
-		all = append(all, slResults...)
+type provider struct {
+	search     func(query string) []Result
+	key, label string
+}
 
-		SortResultsBySeeders(all)
+var providers = []provider{
+	{searchSolidTorrents, "solid", "SolidTorrents"},
+	{scrapeNyaa, "nyaa", "Nyaa"},
+	{searchPirateBay, "apibay", "PirateBay"},
+}
 
-		SearchMu.Lock()
-		if sess, ok := SearchSessions[sessionID]; ok {
-			sess.Results = all
+func providerText(query string) string {
+	return fmt.Sprintf("🔍 *Pencarian:* `%s`\n\nPilih provider torrent untuk mulai mencari:", utils.EscapeMarkdownV2Code(query))
+}
+
+func providerKeyboard(sessionID string) tgbotapi.InlineKeyboardMarkup {
+	button := tgbotapi.NewInlineKeyboardButtonData
+	var row []tgbotapi.InlineKeyboardButton
+	for _, p := range providers {
+		row = append(row, button(p.label, "t_search:"+p.key+":"+sessionID))
+	}
+	return tgbotapi.NewInlineKeyboardMarkup(row, tgbotapi.NewInlineKeyboardRow(
+		button("Semua sumber", "t_search:"+allProviders+":"+sessionID), button("Tutup", "t_close:"+sessionID)))
+}
+
+// searchProviders asks one source, or all of them at the same time.
+func searchProviders(key, query string) []Result {
+	found := make([][]Result, len(providers))
+	var wg sync.WaitGroup
+	for i, p := range providers {
+		if key == p.key || key == allProviders {
+			wg.Go(func() { found[i] = p.search(query) })
 		}
-		SearchMu.Unlock()
+	}
+	wg.Wait()
 
-		showSearchResults(s, sent.Chat.ID, sent.MessageID, sessionID)
-	}()
+	results := slices.Concat(found...)
+	SortResultsBySeeders(results)
+	return results
+}
+
+func runSearch(s *service.BotService, chatID int64, messageID int, sessionID, query, key string) {
+	slog.Info("Torrent search initiated", "provider", key)
+	results := searchProviders(key, query)
+
+	label := "Semua"
+	for _, p := range providers {
+		if p.key == key {
+			label = p.label
+		}
+	}
+	SearchMu.Lock()
+	if session, ok := SearchSessions[sessionID]; ok {
+		session.Results, session.Provider, session.Page = results, label, 0
+	}
+	SearchMu.Unlock()
+
+	showSearchResults(s, chatID, messageID, sessionID)
 }
 
 func SortResultsBySeeders(results []Result) {
@@ -164,242 +194,139 @@ func HandleSearchCallback(s *service.BotService, callback *tgbotapi.CallbackQuer
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Query tidak valid"))
 		return
 	}
+	key, sessionID := parts[1], parts[2]
 
-	provider := parts[1]
-	query := strings.Join(parts[2:], ":")
-
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔍 Mencari..."))
-
-	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf("🔍 Mencari `%s` • *%s*...", utils.EscapeMarkdownV2(query), provider))
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(editMsg)
-
-	var results []Result
-	slog.Info("Torrent search initiated", "provider", provider, "query", query)
-	switch provider {
-	case "solid":
-		results = searchSolidTorrents(query)
-	case "nyaa":
-		results = scrapeNyaa(query)
-	case "apibay":
-		results = searchPirateBay(query)
-	case "all":
-		nyResults := scrapeNyaa(query)
-		pbResults := searchPirateBay(query)
-		slResults := searchSolidTorrents(query)
-		results = append(results, nyResults...)
-		results = append(results, pbResults...)
-		results = append(results, slResults...)
-		provider = "All"
+	SearchMu.RLock()
+	session, exists := SearchSessions[sessionID]
+	query := ""
+	if exists {
+		query = session.Query
 	}
-
-	SortResultsBySeeders(results)
-
-	if len(results) == 0 {
-		sessionID := uuid.New().String()[:12]
-		session := &Session{
-			Query:     query,
-			Provider:  provider,
-			Results:   results,
-			Page:      0,
-			CreatedAt: time.Now(),
-		}
-		SearchMu.Lock()
-		SearchSessions[sessionID] = session
-		SearchMu.Unlock()
-
-		text := fmt.Sprintf("📭 *Tidak ada hasil ditemukan di %s*\n\n_Cobalah menggunakan kata kunci lain atau provider yang berbeda\\._", provider)
-
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
-		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(editMsg)
+	SearchMu.RUnlock()
+	if !exists {
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Sesi berakhir"))
 		return
 	}
 
-	sessionID := uuid.New().String()[:12]
-	session := &Session{
-		Query:     query,
-		Provider:  provider,
-		Results:   results,
-		Page:      0,
-		CreatedAt: time.Now(),
-	}
-
-	SearchMu.Lock()
-	SearchSessions[sessionID] = session
-	SearchMu.Unlock()
-
-	showSearchResults(s, callback.Message.Chat.ID, callback.Message.MessageID, sessionID)
+	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔍 Mencari..."))
+	s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf("🔍 Mencari `%s`", utils.EscapeMarkdownV2Code(query)))
+	runSearch(s, callback.Message.Chat.ID, callback.Message.MessageID, sessionID, query, key)
 }
+
+const resultsPerPage = 5
 
 func showSearchResults(s *service.BotService, chatID int64, messageID int, sessionID string) {
 	SearchMu.Lock()
 	session, exists := SearchSessions[sessionID]
-
 	if !exists {
 		SearchMu.Unlock()
-		s.SendOrEditMessage(chatID, messageID, "❌ Sesi pencarian telah berakhir. Silakan cari ulang.", nil)
+		s.SendOrEditMessage(chatID, messageID, "❌ Sesi pencarian telah berakhir\\. Silakan cari ulang\\.", nil)
+		return
+	}
+	pages := max(1, (len(session.Results)+resultsPerPage-1)/resultsPerPage)
+	session.Page = max(0, min(session.Page, pages-1))
+	page, provider, query := session.Page, session.Provider, session.Query
+	start := page * resultsPerPage
+	items := slices.Clone(session.Results[start:min(start+resultsPerPage, len(session.Results))])
+	SearchMu.Unlock()
+
+	if len(items) == 0 {
+		s.SendOrEditMessage(chatID, messageID, fmt.Sprintf("📭 *Tidak ada hasil untuk* `%s` *\\(%s\\)*\n\nCoba kata kunci atau sumber lain:",
+			utils.EscapeMarkdownV2Code(query), utils.EscapeMarkdownV2(provider)), providerKeyboard(sessionID))
 		return
 	}
 
-	perPage := 5
-	totalItems := len(session.Results)
-	totalPages := (totalItems + perPage - 1) / perPage
+	var text strings.Builder
+	fmt.Fprintf(&text, "🔍 *Hasil Pencarian \\(%s\\)*\n`%s`\n\n📄 Halaman %d/%d\n\n",
+		utils.EscapeMarkdownV2(provider), utils.EscapeMarkdownV2Code(query), page+1, pages)
 
-	if session.Page >= totalPages {
-		session.Page = 0
-	}
-	if session.Page < 0 {
-		session.Page = totalPages - 1
-	}
-
-	page := session.Page
-	start := page * perPage
-	end := start + perPage
-	if end > totalItems {
-		end = totalItems
-	}
-
-	visibleItems := make([]Result, end-start)
-	copy(visibleItems, session.Results[start:end])
-	provider := session.Provider
-	query := session.Query
-	SearchMu.Unlock()
-
-	text := fmt.Sprintf("🔍 *Hasil Pencarian \\(%s\\)*\n`%s`\n\n", utils.EscapeMarkdownV2(provider), utils.EscapeMarkdownV2Code(query))
-	text += fmt.Sprintf("📄 Halaman %d/%d\n\n", page+1, totalPages)
-
-	for i, item := range visibleItems {
-		idx := start + i + 1
-		text += fmt.Sprintf("%d\\. *%s*\n📦 %s • 👤 %s • 🌐 %s\n\n",
-			idx,
+	button := tgbotapi.NewInlineKeyboardButtonData
+	var numbers, nav []tgbotapi.InlineKeyboardButton
+	for i, item := range items {
+		fmt.Fprintf(&text, "%d\\. *%s*\n📦 %s • 👤 %s • 🌐 %s\n\n",
+			start+i+1,
 			utils.EscapeMarkdownV2(utils.TruncateString(item.Title, 40)),
 			utils.EscapeMarkdownV2(item.Size),
 			utils.EscapeMarkdownV2(item.Seeders),
 			utils.EscapeMarkdownV2(item.Source),
 		)
+		numbers = append(numbers, button(strconv.Itoa(start+i+1), fmt.Sprintf("t_item:%d:%s", start+i, sessionID)))
 	}
-
-	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, text)
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-
-	if _, err := s.Send(editMsg); err != nil {
-		slog.Warn("Search results markdown error, using fallback", "error", err)
-		fallbackText := fmt.Sprintf("🔍 Hasil Pencarian (%s): %s\n\nHalaman %d/%d\n\n", provider, query, page+1, totalPages)
-		for i, item := range visibleItems {
-			fallbackText += fmt.Sprintf("%d. %s\nSize: %s | Seeds: %s\n\n", start+i+1, item.Title, item.Size, item.Seeders)
-		}
-		fallbackEdit := tgbotapi.NewEditMessageText(chatID, messageID, fallbackText)
-		_, _ = s.Send(fallbackEdit)
+	if page > 0 {
+		nav = append(nav, button("Sebelumnya", fmt.Sprintf("t_page:%d:%s", page-1, sessionID)))
 	}
+	if page < pages-1 {
+		nav = append(nav, button("Berikutnya", fmt.Sprintf("t_page:%d:%s", page+1, sessionID)))
+	}
+	rows := [][]tgbotapi.InlineKeyboardButton{numbers}
+	if len(nav) > 0 {
+		rows = append(rows, nav)
+	}
+	rows = append(rows, tgbotapi.NewInlineKeyboardRow(button("Ganti sumber", "t_back:"+sessionID), button("Tutup", "t_close:"+sessionID)))
+	s.SendOrEditMessage(chatID, messageID, text.String(), tgbotapi.NewInlineKeyboardMarkup(rows...))
 }
 
 func HandleSearchNavCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
-	action := parts[0]
-
-	if action == "t_back" {
-		if len(parts) < 2 {
-			return
-		}
-		sessionID := parts[1]
-
-		SearchMu.RLock()
-		session, exists := SearchSessions[sessionID]
-		if !exists {
-			SearchMu.RUnlock()
-			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Sesi berakhir"))
-			return
-		}
-		query := session.Query
-		SearchMu.RUnlock()
-
-		textRaw := fmt.Sprintf("🔍 Pencarian: %s\n\nPilih provider pencarian yang lebih stabil:", query)
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, textRaw)
-
-		if _, err := s.Send(editMsg); err != nil {
-			slog.Warn("t_back edit error", "error", err)
-		}
-
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
+	answer := ""
+	defer func() { _, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer)) }()
+	if len(parts) < 2 {
 		return
 	}
+	action, sessionID := parts[0], parts[len(parts)-1]
+	number, _ := strconv.Atoi(parts[1])
+	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID
 
-	if action == "t_close" {
-		sessionID := parts[1]
-		SearchMu.Lock()
-		delete(SearchSessions, sessionID)
-		SearchMu.Unlock()
-		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID))
-		return
-	}
-
-	if len(parts) < 3 {
-		return
-	}
-
-	if action == "t_page" {
-		page, _ := strconv.Atoi(parts[1])
-		sessionID := parts[2]
-
-		SearchMu.Lock()
-		if session, exists := SearchSessions[sessionID]; exists {
-			session.Page = page
-		}
-		SearchMu.Unlock()
-
-		showSearchResults(s, callback.Message.Chat.ID, callback.Message.MessageID, sessionID)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
-		return
-	}
-
-	if action == "t_item" {
-		index, _ := strconv.Atoi(parts[1])
-		sessionID := parts[2]
-
-		SearchMu.RLock()
-		session, exists := SearchSessions[sessionID]
-		if !exists || index < 0 || index >= len(session.Results) {
-			SearchMu.RUnlock()
-			if !exists {
-				_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Sesi berakhir"))
+	SearchMu.Lock()
+	session, exists := SearchSessions[sessionID]
+	var query string
+	var item Result
+	page, found := 0, false
+	if exists {
+		switch action {
+		case "t_page":
+			session.Page = number
+		case "t_close":
+			delete(SearchSessions, sessionID)
+		case "t_item":
+			if found = number >= 0 && number < len(session.Results); found {
+				item = session.Results[number]
 			}
-			return
 		}
+		query, page = session.Query, session.Page
+	}
+	SearchMu.Unlock()
 
-		item := session.Results[index]
-		cleanMagnet := CleanMagnetLink(item.Magnet)
-		title := item.Title
-		size := item.Size
-		seeders := item.Seeders
-		source := item.Source
-		SearchMu.RUnlock()
-
+	switch {
+	case action == "t_close":
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, messageID))
+	case !exists:
+		answer = "❌ Sesi berakhir, silakan cari ulang"
+	case action == "t_back":
+		s.SendOrEditMessage(chatID, messageID, providerText(query), providerKeyboard(sessionID))
+	case action == "t_page":
+		showSearchResults(s, chatID, messageID, sessionID)
+	case found:
 		text := fmt.Sprintf("📄 *Detail Torrent*\n\n"+
 			"*Judul:* `%s`\n"+
 			"*Size:* `%s`\n"+
 			"*Seeders:* `%s`\n"+
 			"*Source:* `%s`\n\n"+
 			"🧲 *Magnet Link:*\n`%s`\n\n"+
-			"Klik link di atas untuk menyalin atau reply dengan /mirror",
-			utils.EscapeMarkdownV2Code(title),
-			utils.EscapeMarkdownV2Code(size),
-			utils.EscapeMarkdownV2Code(seeders),
-			utils.EscapeMarkdownV2Code(source),
-			utils.EscapeMarkdownV2Code(cleanMagnet),
+			"Salin link di atas, atau balas pesan ini dengan /mirror",
+			utils.EscapeMarkdownV2Code(item.Title),
+			utils.EscapeMarkdownV2Code(item.Size),
+			utils.EscapeMarkdownV2Code(item.Seeders),
+			utils.EscapeMarkdownV2Code(item.Source),
+			utils.EscapeMarkdownV2Code(CleanMagnetLink(item.Magnet)),
 		)
-
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
-		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-
-		if _, err := s.Send(editMsg); err != nil {
-			slog.Warn("Search item detail markdown error, using fallback", "error", err)
-			fallbackText := fmt.Sprintf("Detail Torrent:\n\n%s\nSize: %s\nMagnet:\n%s", title, size, cleanMagnet)
-			fallbackEdit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, fallbackText)
-			_, _ = s.Send(fallbackEdit)
-		}
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
+		s.SendOrEditMessage(chatID, messageID, text, tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(
+			tgbotapi.NewInlineKeyboardButtonData("Kembali", fmt.Sprintf("t_page:%d:%s", page, sessionID)),
+			tgbotapi.NewInlineKeyboardButtonData("Tutup", "t_close:"+sessionID))))
 	}
 }
+
+// maxResponse limits what a search site can make the bot read.
+const maxResponse = 5 << 20
 
 func searchSolidTorrents(query string) []Result {
 	var results []Result
@@ -434,7 +361,7 @@ func searchSolidTorrents(query string) []Result {
 		} `json:"results"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&data); err != nil {
 		slog.Error("SolidTorrents decode error", "error", err)
 		return results
 	}
@@ -496,7 +423,7 @@ func scrapeNyaa(query string) []Result {
 		return results
 	}
 
-	doc, err := goquery.NewDocumentFromReader(resp.Body)
+	doc, err := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
 		slog.Error("Nyaa parse error", "error", err)
 		return results
@@ -552,7 +479,7 @@ func searchPirateBay(query string) []Result {
 		Size     string `json:"size"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(&data); err != nil {
 		return results
 	}
 

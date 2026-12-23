@@ -36,7 +36,7 @@ const (
 )
 
 const (
-	MaxTelegramUploadSize int64 = 2 * 1024 * 1024 * 1024
+	MaxTelegramUploadSize int64 = 2000 * 1024 * 1024
 )
 
 const (
@@ -66,7 +66,6 @@ type Task struct {
 	Error             string
 	Password          string
 	Quality           string
-	MD5               string
 	OrigFileName      string
 	SubtitleLangs     string
 	ProcessingMessage string
@@ -111,7 +110,6 @@ type TaskRecord struct {
 	Password       string `json:"-"`
 	Error          string
 	Quality        string
-	MD5            string
 	OrigFileName   string
 	SubtitleLangs  string
 	TotalSize      int64
@@ -135,7 +133,6 @@ type UserStats struct {
 	UserID          int64
 	TotalBandwidth  int64
 	TotalDownloads  int
-	TotalUploads    int
 	SuccessfulTasks int
 	FailedTasks     int
 }
@@ -146,8 +143,6 @@ type DailyStats struct {
 	CompletedTasks int
 	FailedTasks    int
 	TotalBandwidth int64
-	AverageSpeed   int64
-	PeakConcurrent int
 }
 
 type TaskSnapshot struct {
@@ -170,7 +165,6 @@ type TaskSnapshot struct {
 	// #nosec G117 -- archive password must never leave the server via API/websocket JSON
 	Password          string        `json:"-"`
 	Quality           string        `json:"quality"`
-	MD5               string        `json:"md5,omitempty"`
 	OrigFileName      string        `json:"origFileName"`
 	SubtitleLangs     string        `json:"subtitleLangs,omitempty"`
 	ProcessingMessage string        `json:"processingMessage,omitempty"`
@@ -231,7 +225,6 @@ func (t *Task) GetSnapshot() TaskSnapshot {
 		Unzip:             t.Unzip,
 		Password:          t.Password,
 		Quality:           t.Quality,
-		MD5:               t.MD5,
 		OrigFileName:      t.OrigFileName,
 		ResultMessageID:   t.ResultMessageID,
 		ReplyMessageID:    t.ReplyMessageID,

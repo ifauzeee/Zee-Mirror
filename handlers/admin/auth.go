@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -37,30 +38,39 @@ func HandleAuth(s *service.BotService, message *tgbotapi.Message, args string) {
 	}
 
 	ctx := context.Background()
-	user := domain.User{
-		ID:                targetID,
-		Username:          username,
-		Role:              "authorized",
-		CreatedAt:         time.Now(),
-		MaxDailyTasks:     s.Config.DefaultMaxDailyTasks,
-		MaxDailyBandwidth: s.Config.DefaultMaxDailyBandwidth,
+	user, err := s.DB.GetByID(ctx, targetID)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		user = &domain.User{
+			ID:                targetID,
+			Username:          username,
+			Role:              service.RoleAuthorized,
+			CreatedAt:         time.Now(),
+			MaxDailyTasks:     s.Config.DefaultMaxDailyTasks,
+			MaxDailyBandwidth: s.Config.DefaultMaxDailyBandwidth,
+		}
+		err = s.DB.Upsert(ctx, *user)
+	case err == nil && user.Role != "user":
+		s.Reply(message, service.GetSuccessMessage("ACCESS GRANTED", fmt.Sprintf("Pengguna `%d` sudah punya akses sebagai `%s`\\.", targetID, strings.ToUpper(user.Role))))
+		return
+	case err == nil: // keeps the limits and the expiry date
+		username = user.Username
+		err = s.DB.SetRole(ctx, targetID, service.RoleAuthorized)
 	}
-
-	err := s.DB.Upsert(ctx, user)
 	if err != nil {
-		s.Reply(message, service.GetErrorMessage("DATABASE ERROR", fmt.Sprintf("Gagal menyimpan user: %v", err)))
+		s.Reply(message, service.GetErrorMessage("DATABASE ERROR", utils.EscapeMarkdownV2(fmt.Sprintf("Gagal menyimpan user: %v", err))))
 		return
 	}
 
 	quota := UnlimitedStr
-	if s.Config.DefaultMaxDailyTasks != -1 || s.Config.DefaultMaxDailyBandwidth != -1 {
+	if user.MaxDailyTasks != -1 || user.MaxDailyBandwidth != -1 {
 		tasks := UnlimitedStr
-		if s.Config.DefaultMaxDailyTasks != -1 {
-			tasks = fmt.Sprintf("%d", s.Config.DefaultMaxDailyTasks)
+		if user.MaxDailyTasks != -1 {
+			tasks = fmt.Sprintf("%d", user.MaxDailyTasks)
 		}
 		bw := UnlimitedStr
-		if s.Config.DefaultMaxDailyBandwidth != -1 {
-			bw = utils.FormatBytes(s.Config.DefaultMaxDailyBandwidth)
+		if user.MaxDailyBandwidth != -1 {
+			bw = utils.FormatBytes(user.MaxDailyBandwidth)
 		}
 		quota = fmt.Sprintf("Tasks: %s | BW: %s", tasks, bw)
 	}
@@ -86,6 +96,14 @@ func HandleUnauth(s *service.BotService, message *tgbotapi.Message, args string)
 		s.Reply(message, "⚠️ *ID User Tidak Valid*")
 		return
 	}
+	if s.IsOwner(userID) {
+		s.Reply(message, service.GetErrorMessage("ERROR", "Akses Owner tidak bisa dicabut\\."))
+		return
+	}
+	if slices.Contains(s.Config.AuthorizedUsers, userID) {
+		s.Reply(message, service.GetErrorMessage("ERROR", fmt.Sprintf("User `%d` diberi akses lewat AUTHORIZED\\_USERS\\. Hapus dari file \\.env lalu restart bot\\.", userID)))
+		return
+	}
 
 	ctx := context.Background()
 	if err := s.DB.SetRole(ctx, userID, "user"); err != nil {
@@ -97,7 +115,8 @@ func HandleUnauth(s *service.BotService, message *tgbotapi.Message, args string)
 }
 
 func HandleUserList(s *service.BotService, message *tgbotapi.Message) {
-	if !s.IsAuthorized(message.From.ID) {
+	if !s.IsAdmin(message.From.ID) {
+		s.Reply(message, service.GetErrorMessage("ACCESS DENIED", "Hanya Admin/Owner yang bisa menggunakan perintah ini\\."))
 		return
 	}
 
@@ -248,19 +267,18 @@ func SetLimitHandler(s *service.BotService, message *tgbotapi.Message, args stri
 	}
 
 	maxTasks, err := strconv.Atoi(remainingArgs[0])
-	if err != nil {
-		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Jumlah task harus angka\\."))
+	if err != nil || (maxTasks <= 0 && maxTasks != -1) {
+		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Jumlah task harus lebih dari 0, atau \\-1 untuk tanpa batas\\."))
 		return
 	}
 
 	maxBandwidth := utils.ParseBytesString(remainingArgs[1])
-	if maxBandwidth == 0 && remainingArgs[1] != "0" && remainingArgs[1] != "-1" {
-		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Format bandwidth tidak valid (misal: 10GB, 100MB, -1)\\."))
-		return
-	}
-
 	if remainingArgs[1] == "-1" {
 		maxBandwidth = -1
+	}
+	if maxBandwidth <= 0 && maxBandwidth != -1 {
+		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Bandwidth harus lebih dari 0 \\(misal: 10GB, 100MB\\), atau \\-1 untuk tanpa batas\\."))
+		return
 	}
 
 	ctx := context.Background()
@@ -315,12 +333,15 @@ func SetExpireHandler(s *service.BotService, message *tgbotapi.Message, args str
 	}
 
 	days, err := strconv.Atoi(remainingArgs[0])
-	if err != nil {
-		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Jumlah hari harus angka\\."))
+	if err != nil || (days <= 0 && days != -1) {
+		s.Reply(message, service.GetErrorMessage("INVALID VALUE", "Jumlah hari harus lebih dari 0, atau \\-1 untuk tanpa batas\\."))
 		return
 	}
 
-	expiresAt := time.Now().AddDate(0, 0, days)
+	var expiresAt time.Time // zero means no expiry
+	if days != -1 {
+		expiresAt = time.Now().AddDate(0, 0, days)
+	}
 	ctx := context.Background()
 	err = s.DB.SetExpiration(ctx, targetID, expiresAt)
 	if err != nil {
@@ -328,6 +349,10 @@ func SetExpireHandler(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
+	if days == -1 {
+		s.Reply(message, service.GetSuccessMessage("EXPIRATION UPDATED", fmt.Sprintf("Masa aktif pengguna `%d` sekarang tanpa batas\\.", targetID)))
+		return
+	}
 	s.Reply(message, service.GetSuccessMessage("EXPIRATION UPDATED", fmt.Sprintf("Masa aktif pengguna `%d` diperbarui hingga *%s* \\(%d hari\\)\\.",
 		targetID, expiresAt.Format("02 Jan 2006"), days)))
 }

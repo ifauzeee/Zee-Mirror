@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os/exec"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -62,13 +62,48 @@ func HandleDriveDelete(s *service.BotService, message *tgbotapi.Message, args st
 		return
 	}
 
-	targetPath := s.Config.Dest() + "/" + args
+	targetPath, ok := deletePath(s, args)
+	if !ok || hasParentRef(args) {
+		denyAccess(s, message)
+		return
+	}
 
-	msg := tgbotapi.NewMessage(message.Chat.ID,
-		fmt.Sprintf("⚠️ *Konfirmasi Hapus*\n\nAnda yakin ingin menghapus:\n📁 `%s`\\?",
-			utils.EscapeMarkdownV2(targetPath)))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	file, err := statDrive(ctx, s, targetPath)
+	if err != nil {
+		s.Reply(message, fmt.Sprintf("❌ *File atau folder tidak ditemukan*\n\n`%s`", utils.EscapeMarkdownV2Code(targetPath)))
+		return
+	}
+
+	kind := "file ini"
+	if file.IsDir {
+		kind = "folder ini beserta isinya"
+	}
+	msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("⚠️ *Konfirmasi Hapus*\n\nHapus %s?\n📁 `%s`", kind, utils.EscapeMarkdownV2Code(targetPath)))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
+	msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(
+		tgbotapi.NewInlineKeyboardButtonData("Hapus", "dr:df:id:"+s.StorePath(args)),
+		tgbotapi.NewInlineKeyboardButtonData("Batal", "dr:xf")))
 	_, _ = s.Send(msg)
+}
+
+// parseMoveArgs splits "a b", "a name | another name" and "\"a name\" \"another name\"".
+func parseMoveArgs(args string) (src, dst string, ok bool) {
+	args = strings.NewReplacer("“", `"`, "”", `"`).Replace(strings.TrimSpace(args)) // phones type curly quotes
+	switch {
+	case strings.Contains(args, "|"):
+		src, dst, _ = strings.Cut(args, "|")
+	case strings.HasPrefix(args, `"`):
+		src, dst, _ = strings.Cut(args[1:], `"`)
+	default:
+		src, dst, _ = strings.Cut(args, " ")
+	}
+	src, dst = strings.Trim(src, ` "`), strings.Trim(dst, ` "`)
+	if strings.HasSuffix(dst, "/") { // into a folder
+		dst += path.Base(src)
+	}
+	return src, dst, strings.Trim(src, "/. ") != "" && dst != ""
 }
 
 func HandleDriveMove(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -77,14 +112,14 @@ func HandleDriveMove(s *service.BotService, message *tgbotapi.Message, args stri
 		return
 	}
 
-	parts := strings.SplitN(args, " ", 2)
-	if len(parts) < 2 {
-		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/mv sumber tujuan`")
+	src, dst, ok := parseMoveArgs(args)
+	if !ok {
+		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/mv sumber tujuan`, atau `/mv nama sumber | nama tujuan` bila ada spasi")
 		return
 	}
 
-	source := s.Config.Dest() + "/" + parts[0]
-	dest := s.Config.Dest() + "/" + parts[1]
+	source := s.Config.Dest() + "/" + src
+	dest := s.Config.Dest() + "/" + dst
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -98,8 +133,8 @@ func HandleDriveMove(s *service.BotService, message *tgbotapi.Message, args stri
 	}
 
 	s.Reply(message, fmt.Sprintf("✅ *File Berhasil Dipindahkan*\n\n📄 `%s`\n➡️ `%s`",
-		utils.EscapeMarkdownV2(parts[0]),
-		utils.EscapeMarkdownV2(parts[1])))
+		utils.EscapeMarkdownV2Code(src),
+		utils.EscapeMarkdownV2Code(dst)))
 }
 
 func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -124,30 +159,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 
 	var link string
 	if s.Config.IndexURL != "" {
-		targetPathSlash := strings.ReplaceAll(targetPath, "\\", "/")
-		rcloneDestSlash := strings.ReplaceAll(s.Config.Dest(), "\\", "/")
-		rcloneDestSlash = strings.TrimRight(rcloneDestSlash, "/")
-
-		var relPath string
-		if strings.HasPrefix(targetPathSlash, rcloneDestSlash) {
-			relPath = strings.TrimPrefix(targetPathSlash, rcloneDestSlash)
-		} else {
-			parts := strings.SplitN(targetPathSlash, ":", 2)
-			if len(parts) > 1 {
-				relPath = parts[1]
-			} else {
-				relPath = targetPathSlash
-			}
-		}
-
-		relPath = strings.TrimLeft(relPath, "/")
-		pathParts := strings.Split(relPath, "/")
-		for i, part := range pathParts {
-			pathParts[i] = url.PathEscape(part)
-		}
-		encodedPath := strings.Join(pathParts, "/")
-		baseURL := strings.TrimRight(s.Config.IndexURL, "/")
-		link = fmt.Sprintf("%s/%s", baseURL, encodedPath)
+		link = generateIndexLink(s, targetPath)
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -243,7 +255,7 @@ func formatSearchResults(query string, files []service.DriveFile) string {
 	if len(files) == 0 {
 		text.WriteString("📭 _Tidak ada file ditemukan_\n")
 	} else {
-		maxShow := 20
+		maxShow := drivePageSize
 		if len(files) > maxShow {
 			fmt.Fprintf(&text, "📊 Menampilkan %d dari %d hasil\n\n", maxShow, len(files))
 		}
@@ -262,11 +274,11 @@ func formatSearchResults(query string, files []service.DriveFile) string {
 			if !f.IsDir {
 				size = fmt.Sprintf(" \\(%s\\)", utils.EscapeMarkdownV2(utils.FormatBytes(f.Size)))
 			}
-			path := f.Path
-			if path == "" {
-				path = f.Name
+			name := f.Path
+			if name == "" {
+				name = f.Name
 			}
-			fmt.Fprintf(&text, "%d\\. %s `%s`%s\n", i+1, icon, utils.EscapeMarkdownV2(utils.TruncateString(path, 45)), size)
+			fmt.Fprintf(&text, "%d\\. %s `%s`%s\n", i+1, icon, utils.EscapeMarkdownV2Code(utils.TruncateString(name, 45)), size)
 		}
 	}
 

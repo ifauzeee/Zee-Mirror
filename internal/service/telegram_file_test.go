@@ -58,7 +58,7 @@ func newLocalFileService(t *testing.T) (s *BotService, token, stored string) {
 func TestTelegramTask_NeverStoresToken(t *testing.T) {
 	s, token, stored := newLocalFileService(t)
 	require.NoError(t, os.Remove(stored))
-	require.NoError(t, os.Mkdir(stored, 0o750)) // exists, but cannot be copied as a file
+	require.NoError(t, os.Mkdir(stored, 0o750)) // exists, but is not a file
 
 	task := &Task{Task: domain.Task{ID: "a", URL: "tgfileid://F", Type: TypeMirror, Ctx: context.Background()}, DB: s.DB}
 	s.downloadTelegramTask(task, "F", t.TempDir())
@@ -102,16 +102,16 @@ func TestQuota_AppliesToEveryTask(t *testing.T) {
 	require.NoError(t, s.DB.Upsert(ctx, domain.User{ID: 50, Role: RoleAuthorized}))
 	require.NoError(t, s.DB.SetLimits(ctx, 50, 2, -1))
 
-	batch := s.createBatchTask("b", []string{"https://a/1", "https://a/2", "https://a/3"}, 1, 0, 50, true, "", 5)
+	batch := s.createBatchTask(&BatchOptions{Name: "b", URLs: []string{"https://a/1", "https://a/2", "https://a/3"}, Priority: 5}, 1, 50)
 	require.Len(t, batch.SubTasks, 2)
 	require.Len(t, batch.URLs, 2)
 
 	create := func(user int64, dests ...string) (*Task, error) {
-		return s.TaskManager.CreateTask(TypeMirror, "https://a/1", "a", 1, 0, 0, user, false, false, "", "", 0, "", false, dests...)
+		return s.TaskManager.CreateTask(NewTask{Type: TypeMirror, URL: "https://a/1", FileName: "a", ChatID: 1, UserID: user, Dests: dests})
 	}
 	_, err := create(50)
 	require.ErrorIs(t, err, apperrors.ErrQuotaExceeded)
-	_, err = s.TaskManager.CreatePlaylistSubTask(batch.SubTasks[0], "https://a/1", "a", 1, 1, TypeYTDLP, "")
+	_, err = s.TaskManager.CreatePlaylistSubTask(batch.SubTasks[0], NewTask{Type: TypeYTDLP, URL: "https://a/1"}, 1, 1)
 	require.ErrorIs(t, err, apperrors.ErrQuotaExceeded)
 	_, err = create(0)
 	require.NoError(t, err, "the web dashboard has no user")
@@ -120,10 +120,11 @@ func TestQuota_AppliesToEveryTask(t *testing.T) {
 	require.Equal(t, "gdrive:/A", task.Dest)
 	require.Equal(t, "s3:/B", task.Dest2)
 
-	parent, err := s.TaskManager.CreatePlaylistParentTask("p", "https://a/1", 1, 0, ownerID, 1, "gdrive:/P")
+	parent, err := s.TaskManager.CreatePlaylistParentTask(NewTask{URL: "https://a/1", FileName: "p", ChatID: 1, UserID: ownerID, Dests: []string{"gdrive:/P"}}, 1)
 	require.NoError(t, err)
-	video, err := s.TaskManager.CreatePlaylistSubTask(parent, "https://a/1", "a", 1, 1, TypeYTDLP, "720p")
+	video, err := s.TaskManager.CreatePlaylistSubTask(parent, NewTask{Type: TypeYTDLP, URL: "https://a/1", FileName: "a", Quality: "720p", Zip: true}, 1, 1)
 	require.NoError(t, err)
 	require.Equal(t, "gdrive:/P", video.Dest)
 	require.Equal(t, "720p", video.Quality)
+	require.True(t, video.Zip)
 }

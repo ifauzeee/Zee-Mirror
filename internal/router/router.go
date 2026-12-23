@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"zee-mirror/handlers/download"
 	"zee-mirror/internal/service"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -83,7 +82,7 @@ func (r *Router) HandleMessage(msg *tgbotapi.Message) {
 		if msg.From != nil {
 			username = msg.From.UserName
 		}
-		slog.Info("Command received", "user", username, "command", msg.Command(), "args", msg.CommandArguments())
+		slog.Info("Command received", "user", username, "command", msg.Command())
 		if r.service != nil {
 			r.service.AutoDeleteCommandAndReply(msg)
 		}
@@ -105,19 +104,14 @@ func (r *Router) HandleMessage(msg *tgbotapi.Message) {
 		return
 	}
 
+	if r.service != nil && msg.Document != nil && strings.EqualFold(msg.Document.FileName, "cookies.txt") && r.service.IsAdmin(msg.From.ID) {
+		r.service.SaveCookies(msg)
+		return
+	}
+
 	text := msg.Text
 	if text == "" && msg.Caption != "" {
 		text = msg.Caption
-	}
-
-	if msg.ReplyToMessage != nil && msg.ReplyToMessage.From.ID == r.service.Bot.Self.ID {
-		replyText := msg.ReplyToMessage.Text
-		if strings.Contains(replyText, "Silakan kirim URL") || strings.Contains(replyText, "Silakan kirim Nama Baru") {
-			if r.service != nil {
-				download.HandleWizardInput(r.service, msg)
-				return
-			}
-		}
 	}
 
 	if text != "" {

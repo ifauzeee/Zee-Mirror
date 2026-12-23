@@ -1,6 +1,7 @@
 package file
 
 import (
+	"fmt"
 	"path"
 	"strings"
 	"zee-mirror/internal/service"
@@ -11,7 +12,17 @@ import (
 
 // Telegram allows at most 100 buttons per message and 64 bytes of callback
 // data, so entries are capped and paths go through the bot's path cache.
-const maxDriveButtons = 30
+const drivePageSize = 20
+
+func pageCount(items int) int {
+	return max(1, (items+drivePageSize-1)/drivePageSize)
+}
+
+// drivePage returns the entries on one page. A page that no longer exists shows the last one.
+func drivePage(files []service.DriveFile, page int) []service.DriveFile {
+	page = max(0, min(page, pageCount(len(files))-1))
+	return files[page*drivePageSize : min((page+1)*drivePageSize, len(files))]
+}
 
 func driveEntryButton(s *service.BotService, f service.DriveFile, fullPath string) tgbotapi.InlineKeyboardButton {
 	action, icon := "i", getFileIcon(f.Name)
@@ -38,12 +49,9 @@ func parentButton(s *service.BotService, relPath, label string) tgbotapi.InlineK
 	return tgbotapi.NewInlineKeyboardButtonData(label, "dr:c:id:"+s.StorePath(parent))
 }
 
-func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFile, relPath string) tgbotapi.InlineKeyboardMarkup {
+func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFile, relPath string, page int) tgbotapi.InlineKeyboardMarkup {
 	var btns []tgbotapi.InlineKeyboardButton
-	for i, f := range files {
-		if i >= maxDriveButtons {
-			break
-		}
+	for _, f := range drivePage(files, page) {
 		full := f.Name
 		if rel := strings.TrimSuffix(relPath, "/"); rel != "" {
 			full = rel + "/" + f.Name
@@ -52,9 +60,26 @@ func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFi
 	}
 
 	rows := driveRows(btns)
+	if pages := pageCount(len(files)); pages > 1 {
+		page = max(0, min(page, pages-1))
+		id := s.StorePath(relPath)
+		button := func(label string, page int) tgbotapi.InlineKeyboardButton {
+			return tgbotapi.NewInlineKeyboardButtonData(label, fmt.Sprintf("dr:p:%d:id:%s", page, id))
+		}
+		var pager []tgbotapi.InlineKeyboardButton
+		if page > 0 {
+			pager = append(pager, button("Sebelumnya", page-1))
+		}
+		if page < pages-1 {
+			pager = append(pager, button("Berikutnya", page+1))
+		}
+		rows = append(rows, pager)
+	}
 	var nav []tgbotapi.InlineKeyboardButton
 	if strings.Trim(relPath, "/") != "" {
 		nav = append(nav, parentButton(s, relPath, "Naik"), tgbotapi.NewInlineKeyboardButtonData("Awal", "dr:h"))
+	} else {
+		nav = append(nav, tgbotapi.NewInlineKeyboardButtonData("Menu", "dashboard:back"))
 	}
 	nav = append(nav, tgbotapi.NewInlineKeyboardButtonData("Tutup", "dr:x"))
 	return tgbotapi.NewInlineKeyboardMarkup(append(rows, nav)...)
@@ -62,10 +87,7 @@ func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFi
 
 func buildSearchNavigationKeyboard(s *service.BotService, files []service.DriveFile) tgbotapi.InlineKeyboardMarkup {
 	var btns []tgbotapi.InlineKeyboardButton
-	for i, f := range files {
-		if i >= maxDriveButtons {
-			break
-		}
+	for _, f := range drivePage(files, 0) {
 		btns = append(btns, driveEntryButton(s, f, f.Path))
 	}
 	rows := driveRows(btns)

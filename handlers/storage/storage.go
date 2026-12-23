@@ -83,15 +83,23 @@ func HandleStorages(s *service.BotService, message *tgbotapi.Message) {
 	if !s.IsAuthorized(message.From.ID) {
 		return
 	}
+	ShowStorages(s, message, 0)
+}
+
+// ShowStorages lists the storages in a new message, or in an existing one if messageID is set.
+func ShowStorages(s *service.BotService, message *tgbotapi.Message, messageID int) {
+	menu := tgbotapi.NewInlineKeyboardRow(
+		tgbotapi.NewInlineKeyboardButtonData("Menu", "dashboard:back"),
+		tgbotapi.NewInlineKeyboardButtonData("Tutup", "storage:close"))
 
 	providers, err := GetAvailableStorages(s)
 	if err != nil {
-		s.Reply(message, fmt.Sprintf("❌ *Gagal mendapatkan daftar storage*\n\n%s", utils.EscapeMarkdownV2(err.Error())))
+		s.SendOrEditMessage(message.Chat.ID, messageID, fmt.Sprintf("❌ *Gagal mendapatkan daftar storage*\n\n%s", utils.EscapeMarkdownV2(err.Error())), tgbotapi.NewInlineKeyboardMarkup(menu))
 		return
 	}
 
 	if len(providers) == 0 {
-		s.Reply(message, "📭 *Tidak ada storage yang dikonfigurasi*\n\nTambahkan remote di rclone\\.conf")
+		s.SendOrEditMessage(message.Chat.ID, messageID, "📭 *Tidak ada storage yang dikonfigurasi*\n\nTambahkan remote di rclone\\.conf", tgbotapi.NewInlineKeyboardMarkup(menu))
 		return
 	}
 
@@ -99,82 +107,82 @@ func HandleStorages(s *service.BotService, message *tgbotapi.Message) {
 	text.WriteString("💾 *Available Storage Providers*\n")
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
+	var rows [][]tgbotapi.InlineKeyboardButton
 	for _, p := range providers {
 		fmt.Fprintf(&text, "%s *%s* \\(%s\\)\n", p.Icon, utils.EscapeMarkdownV2(p.Name), utils.EscapeMarkdownV2(p.Type))
+		if data := "storage:select:" + p.Name; len(data) <= 64 { // limit of Telegram
+			rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(p.Name, data)))
+		}
 	}
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2Code(s.Config.Dest()) + "`\n\n")
-	text.WriteString("Pilih storage untuk upload\\:")
+	text.WriteString("*Current:* `" + utils.EscapeMarkdownV2Code(s.Config.Dest()) + "`")
 
-	msg := tgbotapi.NewMessage(message.Chat.ID, text.String())
-	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(msg)
+	s.SendOrEditMessage(message.Chat.ID, messageID, text.String(), tgbotapi.NewInlineKeyboardMarkup(append(rows, menu)...))
 }
 
 func HandleStorageCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
+	answer := ""
+	defer func() { _, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer)) }()
 	if len(parts) < 2 {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
 	}
 
-	action := parts[1]
 	storageName := ""
 	if len(parts) > 2 {
 		storageName = parts[2]
 	}
 
-	switch action {
+	switch parts[1] {
+	case "list":
+		ShowStorages(s, &tgbotapi.Message{Chat: callback.Message.Chat, From: callback.From}, callback.Message.MessageID)
 	case "select":
-		handleStorageSelect(s, callback, storageName)
+		text := fmt.Sprintf("💾 *Storage: %s*\n\nPilih aksi:", utils.EscapeMarkdownV2(storageName))
+		showStoragePage(s, callback, text,
+			tgbotapi.NewInlineKeyboardButtonData("Lihat isi", "storage:browse:"+storageName),
+			tgbotapi.NewInlineKeyboardButtonData("Info", "storage:info:"+storageName))
 	case "browse":
-		handleStorageBrowse(s, callback, storageName, "")
+		// The root holds everything in the account, not only files of the bot.
+		if !s.IsAdmin(callback.From.ID) {
+			answer = "❌ Hanya Admin"
+			return
+		}
+		handleStorageBrowse(s, callback, storageName)
 	case "info":
 		handleStorageInfo(s, callback, storageName)
 	case service.CmdClose:
-		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
-		_, _ = s.Bot.Request(deleteMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID))
 	}
 }
 
-func handleStorageSelect(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName string) {
-	text := fmt.Sprintf("💾 *Storage: %s*\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih aksi:", utils.EscapeMarkdownV2(storageName))
-
-	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(editMsg)
+func showStoragePage(s *service.BotService, callback *tgbotapi.CallbackQuery, text string, buttons ...tgbotapi.InlineKeyboardButton) {
+	back := tgbotapi.NewInlineKeyboardRow(
+		tgbotapi.NewInlineKeyboardButtonData("Kembali", "storage:list"),
+		tgbotapi.NewInlineKeyboardButtonData("Tutup", "storage:close"))
+	kb := tgbotapi.NewInlineKeyboardMarkup(back)
+	if len(buttons) > 0 {
+		kb = tgbotapi.NewInlineKeyboardMarkup(buttons, back)
+	}
+	s.EditMessageWithMarkup(callback.Message.Chat.ID, callback.Message.MessageID, text, &kb)
 }
 
-func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName, path string) {
-	remotePath := storageName + ":"
-	if path != "" {
-		remotePath = storageName + ":" + path
-	}
-
+func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-
-	cmd := execCommand(ctx, "rclone", "lsjson", remotePath, "--config", configPath)
-	output, err := cmd.Output()
-
+	output, err := execCommand(ctx, "rclone", "lsjson", storageName+":", "--config", configPath).Output()
+	var files []service.DriveFile
+	if err == nil {
+		err = json.Unmarshal(output, &files)
+	}
 	if err != nil {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Failed to browse"))
+		showStoragePage(s, callback, fmt.Sprintf("❌ *Gagal membuka storage*\n\n%s", utils.EscapeMarkdownV2(err.Error())))
 		return
 	}
 
-	type DriveFile struct {
-		Name  string `json:"Name"`
-		IsDir bool   `json:"IsDir"`
-	}
-
-	var files []DriveFile
-	_ = json.Unmarshal(output, &files)
-
 	var text strings.Builder
-	fmt.Fprintf(&text, "📂 *%s*\n", utils.EscapeMarkdownV2(remotePath))
+	fmt.Fprintf(&text, "📂 *%s*\n", utils.EscapeMarkdownV2(storageName+":"))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	for i, f := range files {
@@ -188,10 +196,7 @@ func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery
 		}
 		fmt.Fprintf(&text, "%s `%s`\n", icon, utils.EscapeMarkdownV2Code(utils.TruncateString(f.Name, 40)))
 	}
-
-	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(editMsg)
+	showStoragePage(s, callback, text.String())
 }
 
 func handleStorageInfo(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName string) {
@@ -199,34 +204,25 @@ func handleStorageInfo(s *service.BotService, callback *tgbotapi.CallbackQuery, 
 	defer cancel()
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-
-	cmd := execCommand(ctx, "rclone", "about", storageName+":", "--config", configPath, "--json")
-	output, err := cmd.Output()
+	output, err := execCommand(ctx, "rclone", "about", storageName+":", "--config", configPath, "--json").Output()
 
 	var text strings.Builder
 	fmt.Fprintf(&text, "ℹ️ *Storage Info: %s*\n", utils.EscapeMarkdownV2(storageName))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
-	if err != nil {
+	var info struct{ Total, Used, Free *int64 } // not every storage reports all three
+	if err != nil || json.Unmarshal(output, &info) != nil {
 		text.WriteString("_Info tidak tersedia_\n")
-	} else {
-		var info map[string]interface{}
-		if jsonErr := json.Unmarshal(output, &info); jsonErr == nil {
-			if total, ok := info["total"].(float64); ok {
-				fmt.Fprintf(&text, "📊 *Total:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(int64(total))))
-			}
-			if used, ok := info["used"].(float64); ok {
-				fmt.Fprintf(&text, "💾 *Used:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(int64(used))))
-			}
-			if free, ok := info["free"].(float64); ok {
-				fmt.Fprintf(&text, "✅ *Free:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(int64(free))))
-			}
+	}
+	for _, line := range []struct {
+		value *int64
+		label string
+	}{{info.Total, "📊 *Total:*"}, {info.Used, "💾 *Used:*"}, {info.Free, "✅ *Free:*"}} {
+		if line.value != nil {
+			fmt.Fprintf(&text, "%s `%s`\n", line.label, utils.EscapeMarkdownV2Code(utils.FormatBytes(*line.value)))
 		}
 	}
-
-	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(editMsg)
+	showStoragePage(s, callback, text.String())
 }
 
 func HandleSetStorage(s *service.BotService, message *tgbotapi.Message, args string) {

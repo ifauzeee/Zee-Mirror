@@ -2,7 +2,9 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -276,6 +278,77 @@ func TestGetPendingScheduled_ComparesAcrossZones(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"due-utc", "due-west", "due-wib"}; !slices.Equal(got, want) {
 		t.Fatalf("due schedules = %v, want %v", got, want)
+	}
+}
+
+func TestBackup_CanBeOpened(t *testing.T) {
+	db, tempDir := setupTestDB(t)
+	defer func() { _ = os.RemoveAll(tempDir) }()
+	defer func() { _ = db.Close() }()
+	if err := db.Set(context.Background(), "k", "v"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for i := range keptBackups {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("zee-mirror-2020010%d.db", i+1)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // the second call on the same day does nothing
+		if err := db.Backup(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(files) != keptBackups || filepath.Base(files[0]) != "zee-mirror-20200102.db" {
+		t.Fatalf("the oldest backup should be gone: %q", files)
+	}
+
+	restored := t.TempDir()
+	content, err := os.ReadFile(files[len(files)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G703 -- both folders belong to the test
+	if err = os.WriteFile(filepath.Join(restored, "zee-mirror.db"), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := NewDB("sqlite", restored, "", "../../migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = copied.Close() }()
+	if got, err := copied.Get(context.Background(), "k"); err != nil || got != "v" {
+		t.Errorf("restored value = %q, %v", got, err)
+	}
+}
+
+func TestStats_UseLocalDay(t *testing.T) {
+	old := time.Local
+	t.Cleanup(func() { time.Local = old })
+	time.Local = time.FixedZone("WIB", 7*3600)
+	db, tempDir := setupTestDB(t)
+	defer func() { _ = os.RemoveAll(tempDir) }()
+	defer func() { _ = db.Close() }()
+
+	y, m, d := time.Now().Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	for id, at := range map[string]time.Time{"today": midnight.Add(time.Minute), "yesterday": midnight.Add(-time.Minute)} {
+		if err := db.Save(context.Background(), domain.TaskRecord{ID: id, UserID: 5, Status: "completed", TotalSize: 1, CreatedAt: at.UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	today, err := db.GetTodayStats(context.Background())
+	if err != nil || today.TotalTasks != 1 {
+		t.Errorf("today = %+v, %v", today, err)
+	}
+	mine, err := db.GetUserTodayStats(context.Background(), 5)
+	if err != nil || mine.TotalTasks != 1 {
+		t.Errorf("my day = %+v, %v", mine, err)
+	}
+	week, err := db.GetWeeklyStats(context.Background())
+	if err != nil || week[6].TotalTasks != 1 || week[5].TotalTasks != 1 {
+		t.Errorf("week = %+v, %v", week, err)
 	}
 }
 

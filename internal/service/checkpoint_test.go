@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,7 @@ func TestProcessTask_StopsCheckpoints(t *testing.T) {
 		task := &Task{Task: domain.Task{
 			ID: id, Type: TypeTorrent, Status: StatusQueued, URL: "magnet:?xt=x", Ctx: ctx, CancelFunc: cancel, MaxRetries: 3,
 		}}
+		require.NoError(t, db.Save(ctx, domain.TaskRecord{ID: id, URL: task.URL, CreatedAt: time.Now()}))
 		tm.Tasks[id] = task
 		s.processTask(task)
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,7 +69,10 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 			replyID = message.ReplyToMessage.MessageID
 		}
 
-		task, err := s.TaskManager.CreateTask(TypeViking, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false)
+		task, err := s.TaskManager.CreateTask(NewTask{
+			Type: TypeViking, URL: url, FileName: fileName, Zip: zip, Unzip: unzip, Password: password, Quality: quality,
+			ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
+		})
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 			return
@@ -103,9 +107,12 @@ func (s *BotService) UploadToViking(task *Task) error {
 	}
 
 	fileSize := info.Size()
+	if fileSize == 0 {
+		return fmt.Errorf("%w: file is empty", domain.ErrInvalidInput)
+	}
 
 	slog.Info("Initiating Viking upload", "taskID", task.ID, "size", fileSize)
-	initResp, err := s.vikingGetUploadURL(fileSize)
+	initResp, err := s.vikingGetUploadURL(task.Ctx, fileSize)
 	if err != nil {
 		return fmt.Errorf("%w: failed to get upload url: %v", domain.ErrExternal, err)
 	}
@@ -147,7 +154,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 			sectionReader := io.NewSectionReader(file, offset, size)
 
-			etag, errUpload := s.vikingUploadPart(pURL, sectionReader, size)
+			etag, errUpload := s.vikingUploadPart(task.Ctx, pURL, sectionReader, size)
 			if errUpload != nil {
 				errChan <- fmt.Errorf("%w: part %d failed: %v", domain.ErrExternal, pNum+1, errUpload)
 				return
@@ -177,7 +184,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 	slog.Info("Completing Viking upload", "taskID", task.ID)
 
-	completeResp, err := s.vikingCompleteUpload(initResp.Key, initResp.UploadID, partsETags, task.FileName, s.Config.VikingUserHash)
+	completeResp, err := s.vikingCompleteUpload(task.Ctx, initResp.Key, initResp.UploadID, partsETags, task.FileName, s.Config.VikingUserHash)
 	if err != nil {
 		return fmt.Errorf("%w: failed to complete upload: %v", domain.ErrExternal, err)
 	}
@@ -191,7 +198,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 	return nil
 }
 
-func (s *BotService) vikingGetUploadURL(size int64) (*VikingUploadInitResponse, error) {
+func (s *BotService) vikingGetUploadURL(ctx context.Context, size int64) (*VikingUploadInitResponse, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	if err := writer.WriteField("size", fmt.Sprintf("%d", size)); err != nil {
@@ -201,7 +208,7 @@ func (s *BotService) vikingGetUploadURL(size int64) (*VikingUploadInitResponse, 
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", VikingAPIUrl+"/get-upload-url", body)
+	req, err := http.NewRequestWithContext(ctx, "POST", VikingAPIUrl+"/get-upload-url", body)
 	if err != nil {
 		return nil, err
 	}
@@ -226,8 +233,8 @@ func (s *BotService) vikingGetUploadURL(size int64) (*VikingUploadInitResponse, 
 	return &res, nil
 }
 
-func (s *BotService) vikingUploadPart(url string, reader io.Reader, size int64) (string, error) {
-	req, err := http.NewRequest("PUT", url, reader)
+func (s *BotService) vikingUploadPart(ctx context.Context, url string, reader io.Reader, size int64) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "PUT", url, reader)
 	if err != nil {
 		return "", err
 	}
@@ -254,7 +261,7 @@ func (s *BotService) vikingUploadPart(url string, reader io.Reader, size int64) 
 	return etag, nil
 }
 
-func (s *BotService) vikingCompleteUpload(key, uploadID string, parts []string, name, userHash string) (*VikingCompleteResponse, error) {
+func (s *BotService) vikingCompleteUpload(ctx context.Context, key, uploadID string, parts []string, name, userHash string) (*VikingCompleteResponse, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
@@ -291,7 +298,7 @@ func (s *BotService) vikingCompleteUpload(key, uploadID string, parts []string, 
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", VikingAPIUrl+"/complete-upload", body)
+	req, err := http.NewRequestWithContext(ctx, "POST", VikingAPIUrl+"/complete-upload", body)
 	if err != nil {
 		return nil, err
 	}

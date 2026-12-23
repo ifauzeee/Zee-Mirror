@@ -12,7 +12,7 @@ import (
 
 func (s *BotService) updateTaskStatus(task *Task) {
 	snapshot := task.GetSnapshot()
-	if snapshot.NotifyURL != "" && (snapshot.Status == StatusCompleted || snapshot.Status == StatusFailed || snapshot.Status == StatusCancelled) {
+	if snapshot.NotifyURL != "" && (snapshot.Status == StatusCompleted || snapshot.Status == StatusFailed) { // OnCancel reports cancelled tasks
 		go s.notifyTaskWebhook(snapshot)
 	}
 	if snapshot.ChatID == 0 { // created from the web dashboard/API: nobody to message on Telegram
@@ -26,7 +26,7 @@ func (s *BotService) updateTaskStatus(task *Task) {
 	s.UpdateSharedDashboard(snapshot.ChatID, false)
 
 	lang := s.GetUserLanguage(snapshot.UserID)
-	text := buildTaskStatusText(lang, snapshot, s.Config.IndexURL)
+	text := buildTaskStatusText(lang, snapshot)
 
 	if snapshot.Status == StatusCompleted && organizer.IsVideoFile(snapshot.FileName) && snapshot.LocalPath != "" {
 		var existingID int

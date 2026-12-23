@@ -116,9 +116,10 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 func buildRcloneDownloadArgs(cfg *config.Config, remoteName, driveID, outputDir, name, configPath string, isDir bool) []string {
 	commonArgs := []string{
 		"--config", configPath,
-		"--progress",
+		// no --progress: it writes to stdout, but the stats are read from stderr
 		"--stats", "1s",
 		"--stats-one-line",
+		"--stats-log-level", "ERROR",
 		"--transfers", cfg.RcloneTransfers,
 		"--checkers", cfg.RcloneCheckers,
 		"--drive-chunk-size", cfg.RcloneDriveChunkSize,

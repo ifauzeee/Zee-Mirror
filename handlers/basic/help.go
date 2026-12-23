@@ -8,14 +8,10 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
-func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) {
+func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
+	_, action, _ := strings.Cut(callback.Data, ":")
 	if action == "" {
-		parts := strings.SplitN(callback.Data, ":", 2)
-		if len(parts) == 2 {
-			action = parts[1]
-		} else if callback.Data == "help" {
-			action = "main"
-		}
+		action = "main"
 	}
 	action = normalizeHelpAction(action)
 
@@ -57,15 +53,6 @@ func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery,
 	case "all":
 		text = getHelpAllCommands()
 
-	case ActionBack:
-		lang := s.GetUserLanguage(callback.From.ID)
-		content := service.GetWelcomeMessage(lang, callback.From.FirstName)
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, content)
-		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(editMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
-		return
-
 	case CmdClose:
 		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
 		_, _ = s.Bot.Request(deleteMsg)
@@ -73,6 +60,7 @@ func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery,
 		return
 
 	default:
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
 	}
 

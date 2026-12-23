@@ -23,6 +23,10 @@ func init() {
 	})
 }
 
+const maxStatusFailures = 30
+
+var aria2PollInterval = time.Second // shorter in tests
+
 type Aria2Engine struct {
 	RPC       *Aria2RPCClient
 	ConfigDir string
@@ -75,8 +79,9 @@ func (e *Aria2Engine) Download(ctx context.Context, task *domain.Task, outputDir
 
 	task.GID = gid
 
-	ticker := time.NewTicker(1 * time.Second)
+	ticker := time.NewTicker(aria2PollInterval)
 	defer ticker.Stop()
+	failures := 0
 
 	for {
 		select {
@@ -86,9 +91,14 @@ func (e *Aria2Engine) Download(ctx context.Context, task *domain.Task, outputDir
 		case <-ticker.C:
 			status, err := e.RPC.TellStatus(gid)
 			if err != nil {
-				slog.Error("Failed to tellStatus from aria2 rpc", "gid", gid, "error", err)
+				failures++
+				if failures >= maxStatusFailures {
+					return &domain.NetworkError{URL: task.URL, Err: fmt.Errorf("aria2 stopped answering: %v", err)}
+				}
+				slog.Warn("Failed to read aria2 status", "gid", gid, "error", err)
 				continue
 			}
+			failures = 0
 
 			if status.Status == "complete" {
 				if len(status.FollowedBy) > 0 {
@@ -181,7 +191,7 @@ func (e *Aria2Engine) buildAria2Options(task *domain.Task, outputDir string) map
 		"file-allocation":                  "none",
 		"disk-cache":                       "128M",
 		"enable-mmap":                      "true",
-		"check-certificate":                "false",
+		"bt-stop-timeout":                  "1800",
 		"optimize-concurrent-downloads":    "true",
 		"max-file-not-found":               "10",
 		"disable-ipv6":                     "true",

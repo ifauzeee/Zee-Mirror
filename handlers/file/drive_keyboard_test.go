@@ -14,7 +14,7 @@ func TestDriveKeyboards(t *testing.T) {
 		{Name: "a.txt", Path: "sub/a.txt"},
 	}
 
-	kb := buildDriveNavigationKeyboard(s, files, "docs")
+	kb := buildDriveNavigationKeyboard(s, files, "docs", 0)
 	assert.Len(t, kb.InlineKeyboard, 2)
 	assert.Contains(t, *kb.InlineKeyboard[0][0].CallbackData, "dr:c:id:")
 	assert.Contains(t, *kb.InlineKeyboard[0][1].CallbackData, "dr:i:id:")
@@ -22,7 +22,7 @@ func TestDriveKeyboards(t *testing.T) {
 	assert.Equal(t, "dr:h", *nav[0].CallbackData, "parent of a top folder is home")
 	assert.Equal(t, "dr:x", *nav[len(nav)-1].CallbackData)
 
-	root := buildDriveNavigationKeyboard(s, nil, "")
+	root := buildDriveNavigationKeyboard(s, nil, "", 0)
 	assert.Len(t, root.InlineKeyboard, 1, "root has no Naik button")
 
 	id := (*kb.InlineKeyboard[0][0].CallbackData)[len("dr:c:id:"):]
@@ -34,7 +34,7 @@ func TestDriveKeyboards(t *testing.T) {
 	for i := 0; i < 80; i++ {
 		many = append(many, service.DriveFile{Name: "f"})
 	}
-	assert.LessOrEqual(t, len(buildSearchNavigationKeyboard(s, many).InlineKeyboard), maxDriveButtons/2+1)
+	assert.LessOrEqual(t, len(buildSearchNavigationKeyboard(s, many).InlineKeyboard), drivePageSize/2+1)
 
 	info := buildFileInfoKeyboard(s, "docs/a.txt", "https://example.com/x")
 	assert.NotNil(t, info.InlineKeyboard[0][0].URL)

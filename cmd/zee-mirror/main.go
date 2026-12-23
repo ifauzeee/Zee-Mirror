@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 	"zee-mirror/handlers/download"
@@ -71,29 +72,13 @@ func main() {
 		slog.Warn("Userbot failed to start", "error", err)
 	}
 
-	aria2Daemon := torrent.NewAria2Daemon(cfg.ConfigDir, cfg.Aria2RPCSecret)
+	aria2Daemon := torrent.NewAria2Daemon(cfg.Aria2RPCSecret, cfg.MaxConcurrentDownloads)
 	if err := aria2Daemon.Start(); err != nil {
 		slog.Error("Failed to start aria2 daemon", "error", err)
 	}
-	defer aria2Daemon.Stop()
 
 	botSvc := service.NewBotService(bot, cfg, db, db.DB)
 	go search.StartSearchSessionCleanup(botSvc.TaskManager.ShutdownChan)
-
-	sighup := make(chan os.Signal, 1)
-	signal.Notify(sighup, syscall.SIGHUP)
-	go func() {
-		for range sighup {
-			slog.Info("Received SIGHUP, reloading config...")
-			newCfg := config.Reload()
-			botSvc.TaskManager.Mu.Lock()
-			botSvc.TaskManager.Config = newCfg
-			botSvc.TaskManager.MaxConcurrent = newCfg.MaxConcurrentDownloads
-			botSvc.TaskManager.StopDuplicate = newCfg.StopDuplicate
-			botSvc.TaskManager.Mu.Unlock()
-			slog.Info("TaskManager config updated")
-		}
-	}()
 
 	apiServer := api.NewServer(botSvc, cfg.DashboardPort)
 
@@ -114,7 +99,10 @@ func main() {
 	})
 
 	apiServer.SetRouter(r)
-	apiServer.Start()
+	if err := apiServer.Start(); err != nil {
+		slog.Error("Failed to open the dashboard port", "error", err)
+		os.Exit(1)
+	}
 
 	go func() {
 		time.Sleep(2 * time.Second)
@@ -135,6 +123,9 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if err := db.Backup(filepath.Join(cfg.ConfigDir, "backups")); err != nil {
+					slog.Error("Database backup failed", "error", err)
+				}
 				if _, err := os.Stat(cfg.DownloadDir); err == nil {
 					size, _ := utils.CalculateDirSize(cfg.DownloadDir)
 					metrics.StorageUsage.WithLabelValues(cfg.DownloadDir).Set(float64(size))

@@ -119,7 +119,7 @@ func (s *AuthService) CheckQuota(userID int64) error {
 
 	stats, err := s.DB.GetUserTodayStats(ctx, userID)
 	if err != nil {
-		return nil
+		return fmt.Errorf("could not check the daily limit: %w", err)
 	}
 
 	if user.MaxDailyTasks != -1 && stats.TotalTasks >= user.MaxDailyTasks {

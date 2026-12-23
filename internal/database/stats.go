@@ -3,36 +3,30 @@ package database
 import (
 	"context"
 	"database/sql"
-	"log/slog"
+	"errors"
 	"time"
 	"zee-mirror/internal/domain"
 )
 
 func (db *DB) GetBotStats(ctx context.Context) (map[string]interface{}, error) {
-	stats := make(map[string]interface{})
-
-	var totalTasks, completedTasks, failedTasks int
-	var totalBandwidth int64
-
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks").Scan(&totalTasks); err != nil {
-		slog.Error("Database error in GetBotStats count", "error", err)
+	var total, completed, failed int
+	var bandwidth int64
+	err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+			COUNT(CASE WHEN status = 'completed' THEN 1 END),
+			COUNT(CASE WHEN status = 'failed' THEN 1 END),
+			COALESCE(SUM(CASE WHEN status = 'completed' THEN total_size ELSE 0 END), 0)
+		FROM tasks
+	`).Scan(&total, &completed, &failed, &bandwidth)
+	if err != nil {
+		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE status = 'completed'").Scan(&completedTasks); err != nil {
-		slog.Error("Database error in GetBotStats completed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE status = 'failed'").Scan(&failedTasks); err != nil {
-		slog.Error("Database error in GetBotStats failed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(total_size), 0) FROM tasks WHERE status = 'completed'").Scan(&totalBandwidth); err != nil {
-		slog.Error("Database error in GetBotStats bandwidth", "error", err)
-	}
-
-	stats["total_tasks"] = totalTasks
-	stats["completed_tasks"] = completedTasks
-	stats["failed_tasks"] = failedTasks
-	stats["total_bandwidth"] = totalBandwidth
-
-	return stats, nil
+	return map[string]interface{}{
+		"total_tasks":     total,
+		"completed_tasks": completed,
+		"failed_tasks":    failed,
+		"total_bandwidth": bandwidth,
+	}, nil
 }
 
 type UserStats = domain.UserStats
@@ -40,140 +34,79 @@ type UserStats = domain.UserStats
 func (db *DB) GetUserStats(ctx context.Context, userID int64) (*UserStats, error) {
 	stats := &UserStats{UserID: userID}
 
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(username, '') FROM users WHERE id = $1", userID).Scan(&stats.Username); err != nil {
-		slog.Error("Database error in GetUserStats username", "error", err)
+	err := db.QueryRowContext(ctx, "SELECT COALESCE(username, '') FROM users WHERE id = $1", userID).Scan(&stats.Username)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1", userID).Scan(&stats.TotalDownloads); err != nil {
-		slog.Error("Database error in GetUserStats total", "error", err)
+	err = db.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+			COUNT(CASE WHEN status = 'completed' THEN 1 END),
+			COUNT(CASE WHEN status = 'failed' THEN 1 END),
+			COALESCE(SUM(CASE WHEN status = 'completed' THEN total_size ELSE 0 END), 0)
+		FROM tasks WHERE user_id = $1
+	`, userID).Scan(&stats.TotalDownloads, &stats.SuccessfulTasks, &stats.FailedTasks, &stats.TotalBandwidth)
+	if err != nil {
+		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND status = 'completed'", userID).Scan(&stats.SuccessfulTasks); err != nil {
-		slog.Error("Database error in GetUserStats successful", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND status = 'failed'", userID).Scan(&stats.FailedTasks); err != nil {
-		slog.Error("Database error in GetUserStats failed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(total_size), 0) FROM tasks WHERE user_id = $1 AND status = 'completed'", userID).Scan(&stats.TotalBandwidth); err != nil {
-		slog.Error("Database error in GetUserStats bandwidth", "error", err)
-	}
-	var lastActiveStr sql.NullString
-	if err := db.QueryRowContext(ctx, "SELECT MAX(created_at) FROM tasks WHERE user_id = $1", userID).Scan(&lastActiveStr); err != nil {
-		slog.Error("Database error in GetUserStats last active", "error", err)
-	}
-	if lastActiveStr.Valid {
-		stats.LastActive, _ = time.Parse("2006-01-02 15:04:05", lastActiveStr.String)
-	}
-	if stats.LastActive.IsZero() {
+	err = db.QueryRowContext(ctx, "SELECT created_at FROM tasks WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1", userID).Scan(&stats.LastActive)
+	if errors.Is(err, sql.ErrNoRows) {
 		stats.LastActive = time.Now()
+	} else if err != nil {
+		return nil, err
 	}
-
+	stats.LastActive = stats.LastActive.Local()
 	return stats, nil
 }
 
 type DailyStats = domain.DailyStats
 
-func todayRange() (string, string) {
-	now := time.Now()
-	start := now.Format("2006-01-02 00:00:00")
-	end := now.AddDate(0, 0, 1).Format("2006-01-02 00:00:00")
-	return start, end
+// lastDays returns the start of the first and the end of the last of n local days up to today, in UTC
+// like created_at.
+func lastDays(n int) (start, end string) {
+	y, m, d := time.Now().Date()
+	const layout = "2006-01-02 15:04:05"
+	return time.Date(y, m, d-n+1, 0, 0, 0, 0, time.Local).UTC().Format(layout),
+		time.Date(y, m, d+1, 0, 0, 0, 0, time.Local).UTC().Format(layout)
 }
 
 func (db *DB) GetTodayStats(ctx context.Context) (*DailyStats, error) {
-	stats := &DailyStats{Date: time.Now()}
-	start, end := todayRange()
-
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE created_at >= $1 AND created_at < $2", start, end).Scan(&stats.TotalTasks); err != nil {
-		slog.Error("Database error in GetTodayStats total", "error", err)
+	days, err := db.dailyStats(ctx, 1)
+	if err != nil {
+		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE created_at >= $1 AND created_at < $2 AND status = 'completed'", start, end).Scan(&stats.CompletedTasks); err != nil {
-		slog.Error("Database error in GetTodayStats completed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE created_at >= $1 AND created_at < $2 AND status = 'failed'", start, end).Scan(&stats.FailedTasks); err != nil {
-		slog.Error("Database error in GetTodayStats failed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(total_size), 0) FROM tasks WHERE created_at >= $1 AND created_at < $2 AND status = 'completed'", start, end).Scan(&stats.TotalBandwidth); err != nil {
-		slog.Error("Database error in GetTodayStats", "error", err)
-	}
-
-	return stats, nil
+	return &days[0], nil
 }
 
+// GetUserTodayStats also counts the size of running tasks as bandwidth, so the daily limit cannot be
+// passed by starting many large tasks at once.
 func (db *DB) GetUserTodayStats(ctx context.Context, userID int64) (*DailyStats, error) {
 	stats := &DailyStats{Date: time.Now()}
-	start, end := todayRange()
+	start, end := lastDays(1)
 
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND created_at >= $2 AND created_at < $3", userID, start, end).Scan(&stats.TotalTasks); err != nil {
-		slog.Error("Database error in GetUserTodayStats total", "error", err)
+	err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+			COUNT(CASE WHEN status = 'completed' THEN 1 END),
+			COUNT(CASE WHEN status = 'failed' THEN 1 END),
+			COALESCE(SUM(CASE WHEN status NOT IN ('failed', 'cancelled', 'expired') THEN total_size ELSE 0 END), 0)
+		FROM tasks WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
+	`, userID, start, end).Scan(&stats.TotalTasks, &stats.CompletedTasks, &stats.FailedTasks, &stats.TotalBandwidth)
+	if err != nil {
+		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND status = 'completed'", userID, start, end).Scan(&stats.CompletedTasks); err != nil {
-		slog.Error("Database error in GetUserTodayStats completed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND status = 'failed'", userID, start, end).Scan(&stats.FailedTasks); err != nil {
-		slog.Error("Database error in GetUserTodayStats failed", "error", err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(total_size), 0) FROM tasks WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND status = 'completed'", userID, start, end).Scan(&stats.TotalBandwidth); err != nil {
-		slog.Error("Database error in GetUserTodayStats bandwidth", "error", err)
-	}
-
 	return stats, nil
 }
 
 func (db *DB) GetWeeklyStats(ctx context.Context) ([]DailyStats, error) {
-	now := time.Now().UTC()
-	start := now.AddDate(0, 0, -6).Format("2006-01-02")
-	end := now.AddDate(0, 0, 1).Format("2006-01-02")
-
-	rows, err := db.QueryContext(ctx, `
-		SELECT `+db.dayExpr()+` as day,
-			COUNT(*) as total,
-			COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed,
-			COUNT(CASE WHEN status = 'failed' THEN 1 END) as failed,
-			COALESCE(SUM(CASE WHEN status = 'completed' THEN total_size ELSE 0 END), 0) as bandwidth
-		FROM tasks WHERE created_at >= $1 AND created_at < $2
-		GROUP BY 1 ORDER BY day
-	`, start, end)
-	if err != nil {
-		slog.Error("Database error in GetWeeklyStats", "error", err)
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	resultMap := make(map[string]*DailyStats)
-	for i := 6; i >= 0; i-- {
-		d := now.AddDate(0, 0, -i)
-		dateStr := d.Format("2006-01-02")
-		resultMap[dateStr] = &DailyStats{Date: d}
-	}
-
-	for rows.Next() {
-		var day string
-		var ds DailyStats
-		if err := rows.Scan(&day, &ds.TotalTasks, &ds.CompletedTasks, &ds.FailedTasks, &ds.TotalBandwidth); err != nil {
-			slog.Error("Database error scanning weekly stats row", "error", err)
-			continue
-		}
-		if existing, ok := resultMap[day]; ok {
-			existing.TotalTasks = ds.TotalTasks
-			existing.CompletedTasks = ds.CompletedTasks
-			existing.FailedTasks = ds.FailedTasks
-			existing.TotalBandwidth = ds.TotalBandwidth
-		}
-	}
-
-	var stats []DailyStats
-	for i := 6; i >= 0; i-- {
-		d := now.AddDate(0, 0, -i)
-		dateStr := d.Format("2006-01-02")
-		stats = append(stats, *resultMap[dateStr])
-	}
-
-	return stats, nil
+	return db.dailyStats(ctx, 7)
 }
 
 func (db *DB) GetMonthlyStats(ctx context.Context) ([]DailyStats, error) {
-	now := time.Now().UTC()
-	start := now.AddDate(0, 0, -29).Format("2006-01-02")
-	end := now.AddDate(0, 0, 1).Format("2006-01-02")
+	return db.dailyStats(ctx, 30)
+}
+
+// dailyStats returns one entry per day, oldest first.
+func (db *DB) dailyStats(ctx context.Context, days int) ([]DailyStats, error) {
+	start, end := lastDays(days)
 
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+db.dayExpr()+` as day,
@@ -185,40 +118,30 @@ func (db *DB) GetMonthlyStats(ctx context.Context) ([]DailyStats, error) {
 		GROUP BY 1 ORDER BY day
 	`, start, end)
 	if err != nil {
-		slog.Error("Database error in GetMonthlyStats", "error", err)
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	resultMap := make(map[string]*DailyStats)
-	for i := 29; i >= 0; i-- {
-		d := now.AddDate(0, 0, -i)
-		dateStr := d.Format("2006-01-02")
-		resultMap[dateStr] = &DailyStats{Date: d}
-	}
-
+	found := make(map[string]DailyStats)
 	for rows.Next() {
 		var day string
 		var ds DailyStats
 		if err := rows.Scan(&day, &ds.TotalTasks, &ds.CompletedTasks, &ds.FailedTasks, &ds.TotalBandwidth); err != nil {
-			slog.Error("Database error scanning monthly stats row", "error", err)
-			continue
+			return nil, err
 		}
-		if existing, ok := resultMap[day]; ok {
-			existing.TotalTasks = ds.TotalTasks
-			existing.CompletedTasks = ds.CompletedTasks
-			existing.FailedTasks = ds.FailedTasks
-			existing.TotalBandwidth = ds.TotalBandwidth
-		}
+		found[day] = ds
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
-	var stats []DailyStats
-	for i := 29; i >= 0; i-- {
-		d := now.AddDate(0, 0, -i)
-		dateStr := d.Format("2006-01-02")
-		stats = append(stats, *resultMap[dateStr])
+	stats := make([]DailyStats, 0, days)
+	for i := days - 1; i >= 0; i-- {
+		date := time.Now().AddDate(0, 0, -i)
+		ds := found[date.Format("2006-01-02")]
+		ds.Date = date
+		stats = append(stats, ds)
 	}
-
 	return stats, nil
 }
 

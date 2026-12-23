@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/i18n"
@@ -34,137 +35,114 @@ func destsFrom(args string) ([]string, bool) {
 	return dests, true
 }
 
-func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string) {
-	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
-	dests, ok := destsFrom(args)
-	if !ok {
-		s.Reply(message, invalidDestMessage)
-		return
+// textURL finds the link of a command, first in its arguments and then in the message it replies to.
+func textURL(message *tgbotapi.Message, args string) string {
+	texts := []string{args}
+	if reply := message.ReplyToMessage; reply != nil {
+		texts = append(texts, reply.Text, reply.Caption)
 	}
-	var fileName string
-
-	if name != "" {
-		fileName = name
-	}
-
-	if message.ReplyToMessage != nil {
-		fileID, replyName, fileSize := s.ExtractFileFromReply(message.ReplyToMessage)
-		if fileID != "" {
-			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeMirror, zip, unzip, password, quality, dests...)
-			return
+	for _, text := range texts {
+		if url := utils.ExtractMagnetFromText(text); url != "" {
+			return url
+		}
+		if url := utils.ExtractURLFromText(text); url != "" {
+			return url
 		}
 	}
+	return ""
+}
 
-	if url != "" {
-		if fileName == "" {
-			fileName = utils.GetFileNameFromURL(url)
-			if utils.IsGenericName(fileName) {
-				resolvedName := utils.ResolveFileName(url)
-				if resolvedName != "" {
-					fileName = resolvedName
-					slog.Debug("Resolved filename from header", "filename", fileName)
-				}
-			}
-		}
-
-		if strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be") {
-			HandleYTDLP(s, message, args)
-			return
-		}
-		replyID := 0
-		if message.ReplyToMessage != nil {
-			replyID = message.ReplyToMessage.MessageID
-		}
-		task, err := s.TaskManager.CreateTask(service.TypeMirror, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false, dests...)
-		if err != nil {
-			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
-			return
-		}
-		slog.Info("Mirror task created", "taskID", task.ID, "url", url)
-
-		confirmMsg := tgbotapi.NewMessage(message.Chat.ID,
-			service.GetSuccessMessage("TASK QUEUED",
-				fmt.Sprintf("Task: `%s`\nFile: `%s`",
-					task.ID, utils.EscapeMarkdownV2(fileName))))
-		confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		if _, err := s.Send(confirmMsg); err != nil {
-			slog.Error("Failed to send mirror confirmation", "error", err, "taskID", task.ID)
-		}
-
-		s.UpdateSharedDashboard(message.Chat.ID, true)
-		s.HandleAutoDelete(task)
-		return
+func replyTo(message *tgbotapi.Message) int {
+	if message.ReplyToMessage == nil {
+		return 0
 	}
+	return message.ReplyToMessage.MessageID
+}
 
-	lang := s.GetUserLanguage(message.From.ID)
-	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "reply_required"))
+func replyTranslated(s *service.BotService, message *tgbotapi.Message, key string) {
+	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(s.GetUserLanguage(message.From.ID), key))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(msg)
+	if sent, err := s.Send(msg); err == nil {
+		s.AutoDeleteMessage(message.Chat.ID, sent.MessageID, 30*time.Second)
+	}
+}
+
+func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string) {
+	handleTransfer(s, message, args, service.TypeMirror)
 }
 
 func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) {
+	handleTransfer(s, message, args, service.TypeLeech)
+}
+
+func handleTransfer(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
 	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	dests, ok := destsFrom(args)
 	if !ok {
 		s.Reply(message, invalidDestMessage)
 		return
 	}
-	if url == "" {
-		url = utils.ExtractMagnetFromText(args)
-	}
-	if url == "" {
-		url = utils.ExtractURLFromText(args)
-	}
-
-	if url == "" && message.ReplyToMessage == nil {
-		lang := s.GetUserLanguage(message.From.ID)
-		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(msg)
-		return
-	}
 
 	if message.ReplyToMessage != nil {
 		fileID, replyName, fileSize := s.ExtractFileFromReply(message.ReplyToMessage)
 		if fileID != "" {
-			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, service.TypeLeech, zip, unzip, password, quality, dests...)
+			// A .torrent file keeps its name: the bot recognizes it by the extension.
+			if name != "" && !strings.HasSuffix(strings.ToLower(replyName), ".torrent") {
+				replyName = name
+			}
+			go s.HandleTelegramFileDownload(message, fileID, replyName, fileSize, taskType, zip, unzip, password, quality, dests...)
 			return
 		}
 	}
 
-	if url != "" {
-		if strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be") {
+	if url == "" {
+		url = textURL(message, args)
+	}
+	if url == "" {
+		replyTranslated(s, message, "reply_required")
+		return
+	}
+
+	if strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be") {
+		if taskType == service.TypeLeech {
 			HandleYTDLPLeech(s, message, args)
-			return
+		} else {
+			HandleYTDLP(s, message, args)
 		}
-
-		fileName := name
-		if fileName == "" {
-			fileName = utils.GetFileNameFromURL(url)
-		}
-		replyID := 0
-		if message.ReplyToMessage != nil {
-			replyID = message.ReplyToMessage.MessageID
-		}
-		task, err := s.TaskManager.CreateTask(service.TypeLeech, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false, dests...)
-		if err != nil {
-			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
-			return
-		}
-		slog.Info("Leech task created", "taskID", task.ID, "url", url)
-
-		confirmMsg := tgbotapi.NewMessage(message.Chat.ID,
-			service.GetSuccessMessage("TASK QUEUED",
-				fmt.Sprintf("Task: `%s`\nFile: `%s`",
-					task.ID, utils.EscapeMarkdownV2(fileName))))
-		confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		if _, err := s.Send(confirmMsg); err != nil {
-			slog.Error("Failed to send leech confirmation", "error", err, "taskID", task.ID)
-		}
-
-		s.UpdateSharedDashboard(message.Chat.ID, true)
-		s.HandleAutoDelete(task)
+		return
 	}
+
+	fileName := name
+	if fileName == "" {
+		fileName = utils.GetFileNameFromURL(url)
+		if utils.IsGenericName(fileName) {
+			if resolved := utils.ResolveFileName(url); resolved != "" {
+				fileName = resolved
+			}
+		}
+	}
+
+	task, err := s.TaskManager.CreateTask(service.NewTask{
+		Type: taskType, URL: url, FileName: fileName, Dests: dests,
+		Zip: zip, Unzip: unzip, Password: password, Quality: quality,
+		ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyTo(message), UserID: message.From.ID,
+	})
+	if err != nil {
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		return
+	}
+	slog.Info("Task created", "taskID", task.ID, "type", taskType, "url", url)
+
+	confirmMsg := tgbotapi.NewMessage(message.Chat.ID,
+		service.GetSuccessMessage("TASK QUEUED",
+			fmt.Sprintf("Task: `%s`\nFile: `%s`", task.ID, utils.EscapeMarkdownV2Code(fileName))))
+	confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
+	if _, err := s.Send(confirmMsg); err != nil {
+		slog.Error("Failed to send confirmation", "error", err, "taskID", task.ID)
+	}
+
+	s.UpdateSharedDashboard(message.Chat.ID, true)
+	s.HandleAutoDelete(task)
 }
 
 func GetErrorMessage(title, content string) string {

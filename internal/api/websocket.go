@@ -1,9 +1,8 @@
 package api
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,22 +17,12 @@ const (
 	pingPeriod = (pongWait * 9) / 10
 )
 
+// Without CheckOrigin, gorilla only accepts pages from this same host.
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:    1024,
 	WriteBufferSize:   1024,
 	EnableCompression: true,
 	HandshakeTimeout:  10 * time.Second,
-	CheckOrigin: func(r *http.Request) bool {
-		origin := r.Header.Get("Origin")
-		if origin == "" {
-			return true
-		}
-		allowed := r.Host
-		if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
-			allowed = xfh
-		}
-		return strings.Contains(origin, allowed)
-	},
 }
 
 type Hub struct {
@@ -97,6 +86,8 @@ func (h *Hub) Broadcast(message []byte) {
 }
 
 type Client struct {
+	expires time.Time
+
 	hub *Hub
 
 	conn *websocket.Conn
@@ -104,23 +95,34 @@ type Client struct {
 	send chan []byte
 }
 
+// handleWebsocket expects the token as the first message: a URL ends up in proxy logs.
 func (s *Server) handleWebsocket(w http.ResponseWriter, r *http.Request) {
-	if token := r.URL.Query().Get("token"); !s.validDashboardToken(token) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Println(err)
+		slog.Debug("Websocket upgrade failed", "error", err)
 		return
 	}
 
-	client := &Client{hub: s.Hub, conn: conn, send: make(chan []byte, 256)}
+	conn.SetReadLimit(4096)
+	_ = conn.SetReadDeadline(time.Now().Add(writeWait))
+	_, token, err := conn.ReadMessage()
+	expires, ok := s.checkToken(string(token))
+	if err != nil || !ok {
+		closeUnauthorized(conn)
+		_ = conn.Close()
+		return
+	}
+
+	client := &Client{hub: s.Hub, conn: conn, send: make(chan []byte, 256), expires: expires}
 	client.hub.register <- client
 
 	go client.writePump()
 	go client.readPump()
+}
+
+func closeUnauthorized(conn *websocket.Conn) {
+	msg := websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "unauthorized")
+	_ = conn.WriteControl(websocket.CloseMessage, msg, time.Now().Add(writeWait))
 }
 
 func (c *Client) readPump() {
@@ -135,7 +137,7 @@ func (c *Client) readPump() {
 		_, _, err := c.conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-				log.Printf("error: %v", err)
+				slog.Debug("Websocket closed", "error", err)
 			}
 			break
 		}
@@ -144,6 +146,10 @@ func (c *Client) readPump() {
 
 func (c *Client) writePump() {
 	ticker := time.NewTicker(pingPeriod)
+	var expired <-chan time.Time
+	if !c.expires.IsZero() {
+		expired = time.After(time.Until(c.expires))
+	}
 	defer func() {
 		ticker.Stop()
 		_ = c.conn.Close()
@@ -161,6 +167,9 @@ func (c *Client) writePump() {
 			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				return
 			}
+		case <-expired:
+			closeUnauthorized(c.conn)
+			return
 		case <-ticker.C:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {

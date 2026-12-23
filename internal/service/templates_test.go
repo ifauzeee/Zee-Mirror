@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -140,12 +139,6 @@ func TestGetStartKeyboard(t *testing.T) {
 func TestGetHelpKeyboard(t *testing.T) {
 	kb := service.GetHelpKeyboard("en")
 	assert.NotNil(t, kb)
-}
-
-func TestEmptyKeyboardSerialisesAsArray(t *testing.T) {
-	b, err := json.Marshal(service.EmptyKeyboard())
-	assert.NoError(t, err)
-	assert.JSONEq(t, `{"inline_keyboard":[]}`, string(b))
 }
 
 func TestHelpKeyboard(t *testing.T) {

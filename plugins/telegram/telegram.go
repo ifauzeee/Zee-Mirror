@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,12 +28,16 @@ func NewEngine(cfg *config.Config) *Engine {
 	return &Engine{Config: cfg}
 }
 
-// CanHandle claims private/public Telegram message links.
-func (e *Engine) CanHandle(url string) bool {
-	return strings.Contains(url, "/c/") || strings.Contains(url, "t.me/c/") || strings.Contains(url, "t.me/")
+// CanHandle claims links to t.me.
+func (e *Engine) CanHandle(link string) bool {
+	parsed, err := url.Parse(link)
+	if err != nil {
+		return false
+	}
+	return slices.Contains([]string{"t.me", "www.t.me", "telegram.me"}, strings.ToLower(parsed.Hostname()))
 }
 
-func (e *Engine) Download(_ context.Context, task *domain.Task, outputDir string, onProgress func(downloader.ProgressUpdate)) error {
+func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir string, onProgress func(downloader.ProgressUpdate)) error {
 	ub := userbot.GetInstance(e.Config)
 	if err := ub.Start(); err != nil {
 		return err
@@ -40,7 +46,7 @@ func (e *Engine) Download(_ context.Context, task *domain.Task, outputDir string
 	lastUpdate := time.Now()
 	var lastDownloaded int64
 
-	filePath, err := ub.DownloadFile(task.URL, outputDir, func(downloaded, total int64) {
+	filePath, err := ub.DownloadFile(ctx, task.URL, outputDir, func(downloaded, total int64) {
 		now := time.Now()
 		if now.Sub(lastUpdate) >= time.Second || downloaded == total {
 			speed := int64(float64(downloaded-lastDownloaded) / now.Sub(lastUpdate).Seconds())

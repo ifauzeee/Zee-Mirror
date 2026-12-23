@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 	"zee-mirror/pkg/utils"
@@ -12,12 +11,17 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
+const (
+	alertThreshold = 90.0
+	alertInterval  = 6 * time.Hour
+)
+
 type NotificationService struct {
 	Bot            *tgbotapi.BotAPI
+	lastAlert      map[string]time.Time
 	AlertChannelID int64
 	OwnerID        int64
-	mu             sync.RWMutex
-	DiskThreshold  float64
+	mu             sync.Mutex
 }
 
 func NewNotificationService(bot *tgbotapi.BotAPI, alertChannelID, ownerID int64) *NotificationService {
@@ -25,7 +29,7 @@ func NewNotificationService(bot *tgbotapi.BotAPI, alertChannelID, ownerID int64)
 		Bot:            bot,
 		AlertChannelID: alertChannelID,
 		OwnerID:        ownerID,
-		DiskThreshold:  85.0,
+		lastAlert:      make(map[string]time.Time),
 	}
 }
 
@@ -36,7 +40,9 @@ func (n *NotificationService) SetAlertChannel(channelID int64) {
 }
 
 func (n *NotificationService) SendAlert(alertType, title, message string) {
+	n.mu.Lock()
 	targetID := n.AlertChannelID
+	n.mu.Unlock()
 	if targetID == 0 {
 		targetID = n.OwnerID
 	}
@@ -67,29 +73,29 @@ func (n *NotificationService) SendAlert(alertType, title, message string) {
 	}
 }
 
-func (n *NotificationService) AlertDiskUsage(usage float64, path string) {
-	if usage < n.DiskThreshold {
-		return
+// due reports whether this alert was not sent recently, and counts it as sent now.
+func (n *NotificationService) due(alert string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if time.Since(n.lastAlert[alert]) < alertInterval {
+		return false
 	}
-
-	message := fmt.Sprintf("Disk usage at %.1f%% on %s\n\nPlease free up some space to prevent download failures.", usage, path)
-	n.SendAlert("💾", "High Disk Usage", message)
+	n.lastAlert[alert] = time.Now()
+	return true
 }
 
-func (n *NotificationService) AlertSystemHealth(cpuUsage, memUsage float64) {
-	var alerts []string
+func (n *NotificationService) AlertDiskUsage(usage float64, path string) {
+	if usage < alertThreshold || !n.due("disk") {
+		return
+	}
+	n.SendAlert("💾", "High Disk Usage", fmt.Sprintf("Disk usage at %.1f%% on %s\n\nPlease free up some space to prevent download failures.", usage, path))
+}
 
-	if cpuUsage > 90 {
-		alerts = append(alerts, fmt.Sprintf("CPU: %.1f%%", cpuUsage))
+func (n *NotificationService) AlertMemoryUsage(usage float64) {
+	if usage < alertThreshold || !n.due("memory") {
+		return
 	}
-	if memUsage > 90 {
-		alerts = append(alerts, fmt.Sprintf("Memory: %.1f%%", memUsage))
-	}
-
-	if len(alerts) > 0 {
-		message := fmt.Sprintf("High resource usage detected:\n%s", strings.Join(alerts, "\n"))
-		n.SendAlert("🖥️", "System Health Warning", message)
-	}
+	n.SendAlert("🖥️", "System Health Warning", fmt.Sprintf("Memory usage at %.1f%%", usage))
 }
 
 func (s *BotService) HandleSetAlertChannel(message *tgbotapi.Message, args string) {

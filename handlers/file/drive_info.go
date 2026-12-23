@@ -10,63 +10,43 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"zee-mirror/internal/domain"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/utils"
 )
 
 func handleDriveFileInfoDetailed(s *service.BotService, chatID int64, messageID int, relPath string) {
-	targetPath, configPath := resolvePaths(s, relPath)
+	targetPath, _ := resolveDrivePath(s, relPath)
 
 	slog.Debug("Detailed drive info request", "relPath", relPath, "targetPath", targetPath)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	file := getDriveMetadata(ctx, targetPath, configPath)
-	cloudLink := getCloudLink(ctx, s, targetPath, configPath)
-
-	text := buildFileInfoMessage(relPath, file)
-	keyboard := buildFileInfoKeyboard(s, relPath, cloudLink)
-
-	s.SendOrEditMessage(chatID, messageID, text, keyboard)
-}
-
-func resolvePaths(s *service.BotService, relPath string) (string, string) {
-	basePath := strings.TrimSuffix(s.Config.Dest(), "/")
-	cleanedRel := strings.Trim(relPath, "/")
-	targetPath := basePath
-	if cleanedRel != "" {
-		targetPath = basePath + "/" + cleanedRel
-	}
-	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-	return targetPath, configPath
-}
-
-func getDriveMetadata(ctx context.Context, targetPath, configPath string) service.DriveFile {
-	cmd := exec.CommandContext(ctx, "rclone", "lsjson", targetPath, "--config", configPath)
-	output, err := cmd.Output()
+	file, err := statDrive(ctx, s, targetPath)
 	if err != nil {
 		slog.Error("rclone lsjson failed for info", "error", err, "path", targetPath)
-		return service.DriveFile{}
+	}
+	// Only /share makes a file public.
+	link := ""
+	if s.Config.IndexURL != "" {
+		link = generateIndexLink(s, targetPath)
+	} else {
+		link = s.RcloneUploader.CloudLink(ctx, targetPath)
 	}
 
-	var files []service.DriveFile
-	if errJSON := json.Unmarshal(output, &files); errJSON == nil && len(files) > 0 {
-		file := files[0]
-		slog.Debug("Drive metadata found", "name", file.Name, "size", file.Size)
-		return file
-	}
-	return service.DriveFile{}
+	s.SendOrEditMessage(chatID, messageID, buildFileInfoMessage(relPath, file), buildFileInfoKeyboard(s, relPath, link))
 }
 
-func getCloudLink(ctx context.Context, s *service.BotService, targetPath, configPath string) string {
-	if s.Config.IndexURL != "" {
-		return generateIndexLink(s, targetPath)
+func statDrive(ctx context.Context, s *service.BotService, targetPath string) (file service.DriveFile, err error) {
+	output, err := exec.CommandContext(ctx, "rclone", "lsjson", "--stat", targetPath, "--config", s.TaskManager.ConfigDir+"/rclone.conf").Output()
+	if err != nil {
+		return file, err
 	}
-
-	linkCmd := exec.CommandContext(ctx, "rclone", "link", targetPath, "--config", configPath)
-	linkOutput, _ := linkCmd.Output()
-	return strings.TrimSpace(string(linkOutput))
+	if err = json.Unmarshal(output, &file); err == nil && file.Name == "" {
+		err = fmt.Errorf("%w: %s", domain.ErrNotFound, targetPath)
+	}
+	return file, err
 }
 
 func generateIndexLink(s *service.BotService, targetPath string) string {
@@ -100,12 +80,12 @@ func buildFileInfoMessage(relPath string, file service.DriveFile) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s *FILE INFORMATION*\n", getFileIcon(relPath))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
-	fmt.Fprintf(&text, "📄 *Name:* `%s`\n", utils.EscapeMarkdownV2(filepath.Base(relPath)))
+	fmt.Fprintf(&text, "📄 *Name:* `%s`\n", utils.EscapeMarkdownV2Code(filepath.Base(relPath)))
 
 	if file.Name != "" {
-		fmt.Fprintf(&text, "📦 *Size:* `%s`\n", utils.EscapeMarkdownV2(utils.FormatBytes(file.Size)))
-		fmt.Fprintf(&text, "🕒 *Modified:* `%s`\n", utils.EscapeMarkdownV2(file.ModTime))
-		fmt.Fprintf(&text, "🏷️ *MimeType:* `%s`\n", utils.EscapeMarkdownV2(file.MimeType))
+		fmt.Fprintf(&text, "📦 *Size:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(file.Size)))
+		fmt.Fprintf(&text, "🕒 *Modified:* `%s`\n", utils.EscapeMarkdownV2Code(file.ModTime))
+		fmt.Fprintf(&text, "🏷️ *MimeType:* `%s`\n", utils.EscapeMarkdownV2Code(file.MimeType))
 	} else {
 		text.WriteString("_Metadata limited atau rclone sedang sibuk_\n")
 	}

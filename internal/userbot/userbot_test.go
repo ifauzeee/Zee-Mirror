@@ -32,3 +32,27 @@ func TestGetChannelMessage_NeverReadsPrivateChats(t *testing.T) {
 	require.Error(t, err)
 	require.Len(t, inv.calls, 1, "a user link must not reach Telegram")
 }
+
+func TestParseLink(t *testing.T) {
+	for link, want := range map[string]struct {
+		name    string
+		channel int64
+		msg     int
+	}{
+		"https://t.me/news/12":            {"news", 0, 12},
+		"https://t.me/s/news/12":          {"news", 0, 12},
+		"https://t.me/news/3/12?single":   {"news", 0, 12},
+		"https://t.me/c/1234567890/12":    {"", 1234567890, 12},
+		"https://t.me/c/1234567890/3/12/": {"", 1234567890, 12},
+	} {
+		name, channel, msg, err := parseLink(link)
+		if err != nil || name != want.name || channel != want.channel || msg != want.msg {
+			t.Errorf("parseLink(%q) = %q, %d, %d, %v", link, name, channel, msg, err)
+		}
+	}
+	for _, link := range []string{"https://t.me/", "https://t.me/news", "https://t.me/c/12", "https://t.me/c/x/12", "https://t.me/news/x"} {
+		if _, _, _, err := parseLink(link); err == nil {
+			t.Errorf("parseLink(%q) should fail", link)
+		}
+	}
+}

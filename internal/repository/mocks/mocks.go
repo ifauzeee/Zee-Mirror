@@ -154,11 +154,6 @@ func (m *MockRepository) SetLanguage(ctx context.Context, id int64, lang string)
 	return args.Error(0)
 }
 
-func (m *MockRepository) UpdateMD5(ctx context.Context, id, md5 string) error {
-	args := m.Called(ctx, id, md5)
-	return args.Error(0)
-}
-
 func (m *MockRepository) SaveScheduled(ctx context.Context, task domain.ScheduledTask) error {
 	args := m.Called(ctx, task)
 	return args.Error(0)

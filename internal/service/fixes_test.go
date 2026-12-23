@@ -106,7 +106,6 @@ func TestBatchCancel_OnlyOwnerOrAdmin(t *testing.T) {
 	}
 	s.HandleCancel(message(bobID), "b1")
 	s.HandleCancel(message(bobID), "b1_0")
-	s.HandleBatchCallback(&tgbotapi.CallbackQuery{From: &tgbotapi.User{ID: bobID}}, []string{"batch", "cancel", "b1"})
 	require.Equal(t, StatusDownloading, batch.Status)
 	require.NotEqual(t, StatusCancelled, batch.SubTasks[0].Status)
 }

@@ -5,25 +5,25 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"zee-mirror/pkg/utils"
+	"zee-mirror/plugins/torrent"
+
+	"github.com/shirou/gopsutil/v3/mem"
 )
 
 type SystemStats struct {
 	StartTime   time.Time
 	Uptime      time.Duration
-	CPUUsage    float64
+	MemoryUsage float64
 	DiskUsage   float64
 	MemoryTotal uint64
 	MemoryUsed  uint64
-	MemoryFree  uint64
 	DiskTotal   uint64
 	DiskUsed    uint64
-	DiskFree    uint64
 	GoRoutines  int
 	ActiveTasks int
 	QueuedTasks int
@@ -39,37 +39,15 @@ func (s *BotService) GetSystemStats() SystemStats {
 		ActiveTasks: len(s.TaskManager.GetActiveTasks()),
 	}
 
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	stats.MemoryUsed = m.Alloc
-	stats.MemoryTotal = m.Sys
-
-	diskTotal, diskUsed, diskFree := s.GetDiskStats(s.Config.DownloadDir)
-	stats.DiskTotal = diskTotal
-	stats.DiskUsed = diskUsed
-	stats.DiskFree = diskFree
-	if diskTotal > 0 {
-		stats.DiskUsage = float64(diskUsed) / float64(diskTotal) * 100
+	if memory, err := mem.VirtualMemory(); err == nil {
+		stats.MemoryUsed, stats.MemoryTotal, stats.MemoryUsage = memory.Used, memory.Total, memory.UsedPercent
 	}
+	storage := s.diskStats()
+	stats.DiskUsed, stats.DiskTotal, stats.DiskUsage = storage.Used, storage.Total, storage.UsedPercent
 
 	stats.QueuedTasks = s.TaskManager.Queue.Count()
 
 	return stats
-}
-
-func (s *BotService) GetDiskStats(path string) (total, used, free uint64) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, 0, 0
-	}
-	_ = info
-	usage := s.getDiskUsageOS()
-
-	total = 100 * 1024 * 1024 * 1024
-	used = uint64(usage * float64(total) / 100)
-	free = total - used
-
-	return
 }
 
 func (s *BotService) FormatSystemStats(stats SystemStats) string {
@@ -85,7 +63,7 @@ func (s *BotService) FormatSystemStats(stats SystemStats) string {
 	fmt.Fprintf(&content, "• Queued: `%d`\n\n", stats.QueuedTasks)
 
 	content.WriteString("💾 *MEMORY USAGE*\n")
-	memBar := createUsageBar(float64(stats.MemoryUsed)/float64(stats.MemoryTotal)*100, 12)
+	memBar := createUsageBar(stats.MemoryUsage, 12)
 	fmt.Fprintf(&content, "• Used: `%s / %s`\n",
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.MemoryUsed)),
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.MemoryTotal)))
@@ -144,18 +122,25 @@ type HealthCheck struct {
 	Healthy bool
 }
 
+// Aria2Version asks the running aria2 for its version.
+func (s *BotService) Aria2Version() (string, error) {
+	if engine, ok := s.TaskManager.Aria2Engine.(*torrent.Aria2Engine); ok && engine.RPC != nil {
+		return engine.RPC.GetVersion()
+	}
+	return "unknown", nil
+}
+
 func (s *BotService) PerformHealthChecks() []HealthCheck {
 	var checks []HealthCheck
 
 	aria2Check := HealthCheck{Name: "Aria2"}
-	if _, err := os.Stat("/usr/bin/aria2c"); err == nil {
+	if version, err := s.Aria2Version(); err == nil {
 		aria2Check.Status = IconOK
-		aria2Check.Message = "Aria2 binary found"
+		aria2Check.Message = "Running, version " + version
 		aria2Check.Healthy = true
 	} else {
-		aria2Check.Status = "⚠️ WARNING"
-		aria2Check.Message = "Aria2 binary not found"
-		aria2Check.Healthy = true
+		aria2Check.Status = IconError
+		aria2Check.Message = "Not answering"
 	}
 	checks = append(checks, aria2Check)
 
@@ -172,7 +157,7 @@ func (s *BotService) PerformHealthChecks() []HealthCheck {
 	checks = append(checks, rcloneCheck)
 
 	diskCheck := HealthCheck{Name: "Disk Space"}
-	diskUsage := s.getDiskUsageOS()
+	diskUsage := s.diskStats().UsedPercent
 	switch {
 	case diskUsage < 85:
 		diskCheck.Status = IconOK
@@ -193,7 +178,7 @@ func (s *BotService) PerformHealthChecks() []HealthCheck {
 	ctx := context.Background()
 	if err := s.DB.Ping(ctx); err == nil {
 		dbCheck.Status = IconOK
-		dbCheck.Message = "SQLite connection OK"
+		dbCheck.Message = "Connection OK"
 		dbCheck.Healthy = true
 	} else {
 		dbCheck.Status = IconError
@@ -254,19 +239,6 @@ func (s *BotService) FormatHealthCheck(checks []HealthCheck) string {
 	return ProfessionalMessage("HEALTH CHECK", content.String())
 }
 
-func (s *BotService) PerformDiskCleanup() {
-	slog.Info("Starting disk cleanup")
-
-	files, err := os.ReadDir(os.TempDir())
-	if err == nil {
-		for _, f := range files {
-			if strings.HasPrefix(f.Name(), "zee-mirror") {
-				_ = os.Remove(filepath.Join(os.TempDir(), f.Name()))
-			}
-		}
-	}
-}
-
 func (s *BotService) StartResourceMonitor() {
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
@@ -286,17 +258,10 @@ func (s *BotService) StartResourceMonitor() {
 }
 
 func (s *BotService) checkResourceAlerts() {
-	diskUsage := s.getDiskUsageOS()
-
-	if diskUsage > 90 && s.Notifications != nil {
-		s.Notifications.AlertDiskUsage(diskUsage, s.Config.DownloadDir)
+	if s.Notifications == nil {
+		return
 	}
-
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	memUsage := float64(m.Alloc) / float64(m.Sys) * 100
-
-	if memUsage > 90 && s.Notifications != nil {
-		s.Notifications.AlertSystemHealth(0, memUsage)
-	}
+	stats := s.GetSystemStats()
+	s.Notifications.AlertDiskUsage(stats.DiskUsage, s.Config.DownloadDir)
+	s.Notifications.AlertMemoryUsage(stats.MemoryUsage)
 }

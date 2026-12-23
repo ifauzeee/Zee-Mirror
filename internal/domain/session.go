@@ -1,15 +1,9 @@
 package domain
 
-type YTDLPSession struct {
-	URL      string
-	FileName string
-	Password string
-	Type     TaskType
-	Dests    []string
-	Zip      bool
-}
+import "time"
 
 type TorrentSession struct {
+	CreatedAt      time.Time
 	URL            string
 	FileName       string
 	Password       string

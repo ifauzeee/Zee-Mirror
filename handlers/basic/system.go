@@ -115,7 +115,7 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 	_, _ = s.Send(msg)
 }
 
-func HandleLogs(s *service.BotService, message *tgbotapi.Message, _ string) {
+func HandleLogs(s *service.BotService, message *tgbotapi.Message) {
 	if !s.IsAdmin(message.From.ID) {
 		s.Reply(message, service.GetErrorMessage("ACCESS DENIED", "Hanya Admin yang bisa melihat logs\\."))
 		return
@@ -153,64 +153,5 @@ func HandleLogs(s *service.BotService, message *tgbotapi.Message, _ string) {
 	_, err = s.Send(file)
 	if err != nil {
 		s.Reply(message, service.GetErrorMessage("SEND ERROR", fmt.Sprintf("Gagal mengirim file: %v", err)))
-	}
-}
-
-func HandleSystemCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
-	if len(parts) < 2 {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
-		return
-	}
-
-	action := parts[1]
-
-	switch action {
-	case CmdRefresh:
-		stats := s.GetSystemStats()
-		text := s.FormatSystemStats(stats)
-
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
-		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(editMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔄 Refreshed"))
-
-	case "detailed":
-		checks := s.PerformHealthChecks()
-		text := s.FormatHealthCheck(checks)
-
-		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
-		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(editMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📊 Detailed view"))
-
-	case "logs":
-		msg := &tgbotapi.Message{
-			Chat: callback.Message.Chat,
-			From: callback.From,
-		}
-		HandleLogs(s, msg, "")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
-
-	case "logs_file":
-		msg := &tgbotapi.Message{
-			Chat: callback.Message.Chat,
-			From: callback.From,
-		}
-		HandleLogs(s, msg, "file")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Sending file..."))
-
-	case "cleanup":
-		if callback.From.ID != s.Config.OwnerID {
-			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Owner only"))
-			return
-		}
-		go s.PerformDiskCleanup()
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🧹 Cleanup started"))
-
-	case CmdClose:
-		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
-		_, _ = s.Bot.Request(deleteMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
-		return
 	}
 }

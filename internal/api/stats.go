@@ -1,12 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
-	"zee-mirror/plugins/torrent"
 
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
@@ -14,34 +13,39 @@ import (
 	"github.com/shirou/gopsutil/v3/mem"
 )
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	version := "unknown"
-	var err error
-	if engine, ok := s.Service.TaskManager.Aria2Engine.(*torrent.Aria2Engine); ok && engine.RPC != nil {
-		version, err = engine.RPC.GetVersion()
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if s.Service.SQLDB != nil {
+		if err := s.Service.SQLDB.PingContext(ctx); err != nil {
+			slog.Error("Health check failed", "component", "database", "error", err)
+			writeError(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
 	}
 
+	version, err := s.Service.Aria2Version()
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"status":"error","component":"aria2","error":"` + err.Error() + `"}`))
+		slog.Error("Health check failed", "component", "aria2", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "aria2 unavailable")
 		return
 	}
 
-	response := fmt.Sprintf(`{"status":"ok","aria2_version":"%s"}`, version)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(response))
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "aria2_version": version})
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	stats, _ := s.Service.DB.GetBotStats(ctx)
-	usersCount, _ := s.Service.DB.GetCount(ctx)
-	if stats == nil {
-		stats = make(map[string]interface{})
+	stats, err := s.Service.DB.GetBotStats(ctx)
+	if err == nil {
+		stats["users_count"], err = s.Service.DB.GetCount(ctx)
 	}
-	stats["users_count"] = usersCount
+	if err != nil {
+		slog.Error("Failed to read stats", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to read stats")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(stats); err != nil {
 		slog.Error("Failed to encode stats response", "error", err)

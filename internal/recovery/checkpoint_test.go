@@ -24,8 +24,18 @@ func newTestDB(t *testing.T) *database.DB {
 	return db
 }
 
+// saveTask stores the task a checkpoint belongs to.
+func saveTask(t *testing.T, db *database.DB, id string) {
+	t.Helper()
+	if err := db.Save(context.Background(), domain.TaskRecord{ID: id, Type: "mirror", Status: "downloading", URL: "https://a", CreatedAt: time.Now()}); err != nil {
+		t.Fatalf("save task: %v", err)
+	}
+}
+
 func TestCheckpointLifecycle(t *testing.T) {
-	cm := NewCheckpointManager(newTestDB(t))
+	db := newTestDB(t)
+	saveTask(t, db, "task-1")
+	cm := NewCheckpointManager(db)
 	task := &domain.Task{ID: "task-1", DownloadedSize: 100, TotalSize: 200, Progress: 50}
 
 	assert.NoError(t, cm.SaveCheckpoint(task))
@@ -57,7 +67,9 @@ func TestCheckpointLifecycle(t *testing.T) {
 }
 
 func TestStartPeriodicCheckpoint_FinalSaveOnCancel(t *testing.T) {
-	cm := NewCheckpointManager(newTestDB(t))
+	db := newTestDB(t)
+	saveTask(t, db, "task-2")
+	cm := NewCheckpointManager(db)
 	task := &domain.Task{ID: "task-2", DownloadedSize: 10, TotalSize: 20, Progress: 5}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -67,7 +79,11 @@ func TestStartPeriodicCheckpoint_FinalSaveOnCancel(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(35 * time.Millisecond) // let at least one tick fire
+	assert.Eventually(t, func() bool {
+		cp, err := cm.GetCheckpoint("task-2")
+		return err == nil && cp != nil
+	}, 2*time.Second, 5*time.Millisecond, "a tick should save the checkpoint")
+	task.Update(func() { task.DownloadedSize = 15 })
 	cancel()
 
 	select {
@@ -78,5 +94,7 @@ func TestStartPeriodicCheckpoint_FinalSaveOnCancel(t *testing.T) {
 
 	cp, err := cm.GetCheckpoint("task-2")
 	assert.NoError(t, err)
-	assert.NotNil(t, cp, "final checkpoint should be saved on shutdown")
+	if assert.NotNil(t, cp) {
+		assert.Equal(t, int64(15), cp.DownloadedBytes, "final checkpoint should be saved on shutdown")
+	}
 }

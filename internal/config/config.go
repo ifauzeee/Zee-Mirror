@@ -43,7 +43,6 @@ type Config struct {
 	WebhookSecret            string
 	IndexURL                 string
 	TelegramAPI              string
-	DashboardURL             string
 	encryptionKeyHex         string
 	RcloneDriveChunkSize     string
 	RcloneCheckers           string
@@ -92,9 +91,8 @@ func LoadConfig() *Config {
 		SentryDSN:                os.Getenv("SENTRY_DSN"),
 		SmartAutoOrganization:    getEnvBool("SMART_AUTO_ORGANIZATION", false),
 		IndexURL:                 os.Getenv("INDEX_URL"),
-		DashboardURL:             getEnv("WEB_DASHBOARD_URL", "127.0.0.1"),
 		DefaultMaxDailyTasks:     getEnvInt("DEFAULT_MAX_DAILY_TASKS", -1),
-		DefaultMaxDailyBandwidth: utils.ParseBytesString(getEnv("DEFAULT_MAX_DAILY_BANDWIDTH", "-1")),
+		DefaultMaxDailyBandwidth: parseBandwidth(getEnv("DEFAULT_MAX_DAILY_BANDWIDTH", "-1")),
 		StopDuplicate:            getEnvBool("STOP_DUPLICATE", false),
 		MaxRetries:               getEnvInt("MAX_RETRIES", 3),
 		VikingUserHash:           os.Getenv("VIKING_USER_HASH"),
@@ -153,30 +151,8 @@ func LoadConfig() *Config {
 	return cfg
 }
 
-var currentConfig atomic.Value
-
 func init() {
 	_ = godotenv.Load()
-	currentConfig.Store(LoadConfig())
-}
-
-func Reload() *Config {
-	// Overload, not Load: Load keeps variables already in the environment, so edits would never apply.
-	if err := godotenv.Overload(); err != nil && !os.IsNotExist(err) {
-		slog.Warn("Failed to load .env file", "error", err)
-	}
-	newCfg := LoadConfig()
-	if newCfg.BotToken == "" {
-		slog.Error("Reloaded config has empty BOT_TOKEN, keeping previous config")
-		return currentConfig.Load().(*Config)
-	}
-	currentConfig.Store(newCfg)
-	slog.Info("Config reloaded successfully",
-		"maxConcurrent", newCfg.MaxConcurrentDownloads,
-		"stopDuplicate", newCfg.StopDuplicate,
-		"logLevel", newCfg.LogLevel,
-	)
-	return newCfg
 }
 
 // getEnv treats an empty value as not set, because .env.example lists settings without a value.
@@ -193,6 +169,16 @@ func getEnvInt(key string, fallback int) int {
 		return n
 	}
 	return fallback
+}
+
+const invalidBandwidth = -2
+
+func parseBandwidth(v string) int64 {
+	n := utils.ParseBytesString(v)
+	if n < -1 || (n == 0 && v != "0") {
+		return invalidBandwidth
+	}
+	return n
 }
 
 func splitCSV(v string) []string {
@@ -227,8 +213,7 @@ func decryptConfigValue(val string, key []byte) string {
 	}
 	decoded, err := crypto.Decrypt(strings.TrimPrefix(val, "enc:"), key)
 	if err != nil {
-		slog.Warn("Failed to decrypt config value", "error", err)
-		return val
+		return val // Validate refuses to start with it
 	}
 	return string(decoded)
 }
@@ -242,6 +227,17 @@ func (c *Config) Validate() error {
 	}
 	if c.DashboardToken == "" || c.DashboardToken == defaultDashboardToken {
 		return fmt.Errorf("WEB_DASHBOARD_TOKEN must be set to your own secret (empty or the published default is not allowed)")
+	}
+	for name, val := range map[string]string{"BOT_TOKEN": c.BotToken, "WEB_DASHBOARD_TOKEN": c.DashboardToken, "USER_SESSION_STRING": c.UserSessionString} {
+		if strings.HasPrefix(val, "enc:") {
+			return fmt.Errorf("%s is encrypted, but ENCRYPTION_KEY is missing or wrong", name)
+		}
+	}
+	if c.MaxConcurrentDownloads < 1 {
+		return fmt.Errorf("MAX_CONCURRENT_DOWNLOADS must be at least 1")
+	}
+	if c.DefaultMaxDailyBandwidth == invalidBandwidth {
+		return fmt.Errorf("DEFAULT_MAX_DAILY_BANDWIDTH must be a size such as 10GB, or -1 for no limit")
 	}
 	if c.UseWebhook && c.WebhookSecret == "" {
 		return fmt.Errorf("WEBHOOK_SECRET must be set when USE_WEBHOOK=true (webhook endpoint is unauthenticated without it)")

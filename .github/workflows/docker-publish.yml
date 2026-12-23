@@ -12,8 +12,13 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  build:
+  test:
+    if: github.event_name != 'pull_request' # ci-cd.yml already checks pull requests
+    uses: ./.github/workflows/ci-cd.yml
 
+  build:
+    needs: test
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

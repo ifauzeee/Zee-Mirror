@@ -11,7 +11,10 @@ import (
 
 type TaskRecord = domain.TaskRecord
 
-const taskColumns = "id, gid, type, status, url, file_name, local_path, remote_path, remote_url, total_size, downloaded_size, uploaded_size, chat_id, user_id, created_at, completed_at, zip, unzip, password, error, retries, quality, md5, notify_url, orig_file_name, subtitle_langs, hardsub, dest, dest2, message_id, reply_message_id, playlist_index, playlist_count"
+// Columns that can be NULL need COALESCE: scanning NULL fails, and the row would be skipped.
+const taskColumns = "id, COALESCE(gid, ''), type, status, COALESCE(url, ''), COALESCE(file_name, ''), COALESCE(local_path, ''), COALESCE(remote_path, ''), COALESCE(remote_url, ''), " +
+	"COALESCE(total_size, 0), COALESCE(downloaded_size, 0), COALESCE(uploaded_size, 0), chat_id, user_id, created_at, completed_at, COALESCE(zip, FALSE), COALESCE(unzip, FALSE), " +
+	"COALESCE(password, ''), COALESCE(error, ''), COALESCE(retries, 0), COALESCE(quality, ''), notify_url, orig_file_name, subtitle_langs, hardsub, dest, dest2, message_id, reply_message_id, playlist_index, playlist_count"
 
 // scanTask reads one taskColumns row; scan is the Scan method of a row or rows.
 func scanTask(scan func(dest ...any) error) (*TaskRecord, error) {
@@ -19,7 +22,7 @@ func scanTask(scan func(dest ...any) error) (*TaskRecord, error) {
 	err := scan(
 		&t.ID, &t.GID, &t.Type, &t.Status, &t.URL, &t.FileName, &t.LocalPath, &t.RemotePath, &t.RemoteURL,
 		&t.TotalSize, &t.DownloadedSize, &t.UploadedSize, &t.ChatID, &t.UserID, &t.CreatedAt,
-		&t.CompletedAt, &t.Zip, &t.Unzip, &t.Password, &t.Error, &t.RetryCount, &t.Quality, &t.MD5, &t.NotifyURL,
+		&t.CompletedAt, &t.Zip, &t.Unzip, &t.Password, &t.Error, &t.RetryCount, &t.Quality, &t.NotifyURL,
 		&t.OrigFileName, &t.SubtitleLangs, &t.Hardsub, &t.Dest, &t.Dest2, &t.MessageID, &t.ReplyMessageID,
 		&t.PlaylistIndex, &t.PlaylistCount,
 	)
@@ -28,7 +31,7 @@ func scanTask(scan func(dest ...any) error) (*TaskRecord, error) {
 
 func (db *DB) GetCompletedTaskByURL(ctx context.Context, url, quality string) (*TaskRecord, error) {
 	tr, err := scanTask(db.QueryRowContext(ctx, `
-		SELECT `+taskColumns+` FROM tasks WHERE url = $1 AND quality = $2 AND status = 'completed'
+		SELECT `+taskColumns+` FROM tasks WHERE url = $1 AND COALESCE(quality, '') = $2 AND status = 'completed'
 		ORDER BY created_at DESC LIMIT 1
 	`, url, quality).Scan)
 	if err != nil {
@@ -90,7 +93,7 @@ func (db *DB) GetActive(ctx context.Context) ([]TaskRecord, error) {
 		}
 		tasks = append(tasks, *t)
 	}
-	return tasks, nil
+	return tasks, rows.Err()
 }
 
 func (db *DB) GetTaskByID(ctx context.Context, id string) (*TaskRecord, error) {
@@ -111,10 +114,6 @@ func (db *DB) UpdateStatus(ctx context.Context, taskID, status, errorMsg string)
 	return err
 }
 
-func (db *DB) UpdateMD5(ctx context.Context, id, md5 string) error {
-	_, err := db.ExecContext(ctx, "UPDATE tasks SET md5=$1 WHERE id=$2", md5, id)
-	return err
-}
 func (db *DB) SetNotifyURLByUser(ctx context.Context, userID int64, url string) error {
 	_, err := db.ExecContext(ctx, "UPDATE tasks SET notify_url=$1 WHERE user_id=$2 AND status NOT IN ('completed','failed','cancelled','expired')", url, userID)
 	return err
@@ -136,7 +135,7 @@ func (db *DB) DeleteOld(ctx context.Context, before string) (int, error) {
 
 func (db *DB) GetRecentLogs(ctx context.Context, limit int) ([]map[string]interface{}, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, type, status, file_name, created_at, error 
+		SELECT id, type, status, COALESCE(file_name, ''), created_at, COALESCE(error, '')
 		FROM tasks 
 		ORDER BY created_at DESC 
 		LIMIT $1
@@ -170,5 +169,5 @@ func (db *DB) GetRecentLogs(ctx context.Context, limit int) ([]map[string]interf
 			"timestamp": createdAt,
 		})
 	}
-	return logs, nil
+	return logs, rows.Err()
 }

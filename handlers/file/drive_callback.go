@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 	"zee-mirror/internal/service"
@@ -14,133 +16,92 @@ import (
 )
 
 func HandleDriveCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
+	answer := ""
+	defer func() { _, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer)) }()
 	if len(parts) < 2 {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
 	}
 
-	action := parts[1]
-	switch action {
-	case "cd", "c":
-		handleCDCallback(s, callback, parts)
+	message := &tgbotapi.Message{Chat: callback.Message.Chat, From: callback.From}
+	page := 0
+	switch parts[1] {
 	case "home", "h":
-		handleHomeCallback(s, callback)
-	case "info", "i":
-		handleInfoCallback(s, callback, parts)
-	case CmdClose, "x":
-		handleCloseCallback(s, callback)
-	case "confirm_delete", "df":
-		handleConfirmDeleteCallback(s, callback, parts)
-	case "cancel_delete", "xf":
-		handleCancelDeleteCallback(s, callback)
-	}
-}
-
-func resolveCallbackPath(s *service.BotService, parts []string) string {
-	if len(parts) < 3 {
-		return ""
-	}
-	fullPath := strings.Join(parts[2:], ":")
-	if strings.HasPrefix(fullPath, "id:") {
-		id := strings.TrimPrefix(fullPath, "id:")
-		if cached, ok := s.GetPath(id); ok {
-			return cached
+		ShowDriveList(s, message, "", callback.Message.MessageID, 0)
+		return
+	case CmdClose, "x", "cancel_delete", "xf":
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID))
+		return
+	case "p":
+		if len(parts) > 3 {
+			page, _ = strconv.Atoi(parts[2])
+			parts = append([]string{"dr", "c"}, parts[3:]...)
 		}
 	}
-	return fullPath
-}
 
-func handleCDCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
-	fullPath := resolveCallbackPath(s, parts)
-	msg := &tgbotapi.Message{
-		Chat: callback.Message.Chat,
-		From: callback.From,
+	fullPath, ok := resolveCallbackPath(s, parts)
+	if !ok {
+		answer = "❌ Tombol kedaluwarsa, buka lagi dengan /ls"
+		return
 	}
-	HandleDriveList(s, msg, fullPath, callback.Message.MessageID)
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📂 Membuka folder..."))
-}
-
-func handleHomeCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
-	msg := &tgbotapi.Message{
-		Chat: callback.Message.Chat,
-		From: callback.From,
+	switch parts[1] {
+	case "cd", "c":
+		ShowDriveList(s, message, fullPath, callback.Message.MessageID, page)
+	case "info", "i":
+		handleDriveFileInfoDetailed(s, callback.Message.Chat.ID, callback.Message.MessageID, fullPath)
+	case "confirm_delete", "df":
+		answer = executeDelete(s, callback, fullPath)
 	}
-	HandleDriveList(s, msg, "", callback.Message.MessageID)
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🏠 Kembali ke awal"))
 }
 
-func handleInfoCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
-	fullPath := resolveCallbackPath(s, parts)
-	handleDriveFileInfoDetailed(s, callback.Message.Chat.ID, callback.Message.MessageID, fullPath)
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
+func resolveCallbackPath(s *service.BotService, parts []string) (string, bool) {
+	if len(parts) < 3 {
+		return "", false
+	}
+	fullPath := strings.Join(parts[2:], ":")
+	if id, isID := strings.CutPrefix(fullPath, "id:"); isID {
+		return s.GetPath(id)
+	}
+	return fullPath, true
 }
 
-func handleCloseCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
-	deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
-	_, _ = s.Bot.Request(deleteMsg)
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
+// deletePath returns the full path for /rm, or false for the folder of the bot itself or anything outside it.
+func deletePath(s *service.BotService, name string) (string, bool) {
+	name = path.Clean("/" + strings.ReplaceAll(name, `\`, "/"))
+	return strings.TrimSuffix(s.Config.Dest(), "/") + name, name != "/"
 }
 
-func handleConfirmDeleteCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
-	fullPath := resolveCallbackPath(s, parts)
-	executeDelete(s, callback, fullPath)
-}
-
-func handleCancelDeleteCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
-	deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
-	_, _ = s.Bot.Request(deleteMsg)
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Cancelled"))
-}
-
-func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, fileName string) {
+func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, fileName string) string {
 	if !s.IsAdmin(callback.From.ID) {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Hanya Admin"))
-		return
+		return "❌ Hanya Admin"
 	}
-	if fileName == "" || fileName == "/" || fileName == "." || hasParentRef(fileName) {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Invalid path"))
-		return
+	targetPath, ok := deletePath(s, fileName)
+	if !ok || hasParentRef(fileName) {
+		return "❌ Invalid path"
 	}
-
-	targetPath := s.Config.Dest() + "/" + fileName
-	slog.Info("Attempting to delete drive file", "path", targetPath)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-
-	cmd := exec.CommandContext(ctx, "rclone", "deletefile", targetPath, "--config", configPath)
-	_, err := cmd.CombinedOutput()
-
-	if err != nil {
-		slog.Warn("deletefile failed, trying purge", "error", err, "path", targetPath)
-
-		cmdPurge := exec.CommandContext(ctx, "rclone", "purge", targetPath, "--config", configPath)
-		outputPurge, errPurge := cmdPurge.CombinedOutput()
-
-		if errPurge != nil {
-			slog.Error("purge also failed", "error", errPurge, "path", targetPath)
-			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Failed to delete"))
-
-			errMsg := fmt.Sprintf("❌ *Gagal menghapus file/folder*\n\nTarget: `%s`\nError: `%s`\nOutput: `%s`",
-				utils.EscapeMarkdownV2(fileName),
-				utils.EscapeMarkdownV2(errPurge.Error()),
-				utils.EscapeMarkdownV2(utils.TruncateString(string(outputPurge), 100)))
-
-			s.Reply(callback.Message, errMsg)
-			return
+	var output []byte
+	file, err := statDrive(ctx, s, targetPath)
+	if err == nil {
+		command := "deletefile"
+		if file.IsDir {
+			command = "purge"
 		}
-		slog.Info("Successfully purged path", "path", targetPath)
-	} else {
-		slog.Info("Successfully deleted file", "path", targetPath)
+		slog.Info("Deleting from drive", "path", targetPath, "command", command, "userID", callback.From.ID)
+		output, err = exec.CommandContext(ctx, "rclone", command, targetPath, "--config", s.TaskManager.ConfigDir+"/rclone.conf").CombinedOutput()
+	}
+	if err != nil {
+		slog.Error("Failed to delete from drive", "error", err, "path", targetPath, "output", string(output))
+		s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf("❌ *Gagal menghapus file/folder*\n\nTarget: `%s`\nError: `%s`\nOutput: `%s`",
+			utils.EscapeMarkdownV2Code(fileName),
+			utils.EscapeMarkdownV2Code(err.Error()),
+			utils.EscapeMarkdownV2Code(utils.TruncateString(string(output), 100))))
+		return "❌ Gagal menghapus"
 	}
 
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "✅ Deleted successfully"))
-
-	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID,
-		fmt.Sprintf("✅ *File Dihapus*\n\n📁 `%s`", utils.EscapeMarkdownV2(fileName)))
-	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-
-	_, _ = s.Send(editMsg)
+	s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID,
+		fmt.Sprintf("✅ *Berhasil dihapus*\n\n📁 `%s`", utils.EscapeMarkdownV2Code(fileName)))
+	return "✅ Dihapus"
 }

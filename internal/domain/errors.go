@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 )
 
@@ -95,6 +96,8 @@ func IsRetryable(err error) bool {
 	return true
 }
 
+var namePattern = regexp.MustCompile(`"[^"]*"|\S*/\S*`)
+
 func CategorizeError(err error) error {
 	if err == nil {
 		return nil
@@ -117,7 +120,8 @@ func CategorizeError(err error) error {
 		return &NetworkError{Err: err, URL: addr}
 	}
 
-	errMsg := strings.ToLower(err.Error())
+	// Names, links and paths can contain any word, such as "404.zip".
+	errMsg := namePattern.ReplaceAllString(strings.ToLower(err.Error()), "")
 
 	switch {
 	case strings.Contains(errMsg, "status=618"), strings.Contains(errMsg, "link expired"), strings.Contains(errMsg, "token expired"):

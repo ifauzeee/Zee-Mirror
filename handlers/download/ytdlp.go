@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"zee-mirror/internal/domain"
 	"zee-mirror/internal/downloader"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/i18n"
@@ -19,70 +21,11 @@ import (
 )
 
 func HandleYTDLP(s *service.BotService, message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", err.Error()))
-		return
-	}
-
-	url, zip, unzip, password, quality, name, subs, hardsub := utils.ParseFlags(args)
-	_ = unzip
-
-	if url == "" {
-		url = utils.ExtractURLFromText(args)
-	}
-
-	if url == "" {
-		lang := s.GetUserLanguage(message.From.ID)
-		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(msg)
-		return
-	}
-
-	dests, ok := destsFrom(args)
-	if !ok {
-		s.Reply(message, invalidDestMessage)
-		return
-	}
-	if isYTDLPPlaylist(url) {
-		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, dests, service.TypeYTDLP)
-		return
-	}
-
-	handleYTDLPGeneric(s, message, args, service.TypeYTDLP)
+	handleYTDLP(s, message, args, service.TypeYTDLP)
 }
 
 func HandleYTDLPLeech(s *service.BotService, message *tgbotapi.Message, args string) {
-	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", err.Error()))
-		return
-	}
-
-	url, zip, unzip, password, quality, name, subs, hardsub := utils.ParseFlags(args)
-	_ = unzip
-	if url == "" {
-		url = utils.ExtractURLFromText(args)
-	}
-
-	if url == "" {
-		lang := s.GetUserLanguage(message.From.ID)
-		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Send(msg)
-		return
-	}
-
-	dests, ok := destsFrom(args)
-	if !ok {
-		s.Reply(message, invalidDestMessage)
-		return
-	}
-	if isYTDLPPlaylist(url) {
-		go handleYTDLPPlaylist(s, message, url, name, zip, password, quality, subs, hardsub, dests, service.TypeYTDLPLeech)
-		return
-	}
-
-	handleYTDLPGeneric(s, message, args, service.TypeYTDLPLeech)
+	handleYTDLP(s, message, args, service.TypeYTDLPLeech)
 }
 
 // defaultQuality fills in the quality from /settings if the user did not choose one.
@@ -93,58 +36,49 @@ func defaultQuality(s *service.BotService, quality string) string {
 	return quality
 }
 
-func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
-	url, zip, _, password, quality, name, subs, hardsub := utils.ParseFlags(args)
-	if url == "" {
-		url = utils.ExtractURLFromText(args)
-	}
-
-	if url == "" && message.ReplyToMessage != nil {
-		replyText := message.ReplyToMessage.Text
-		if replyText == "" {
-			replyText = message.ReplyToMessage.Caption
-		}
-		url = utils.ExtractURLFromText(replyText)
-	}
-
-	if url == "" {
-		lang := s.GetUserLanguage(message.From.ID)
-		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		if sentMsg, err := s.Send(msg); err == nil {
-			s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 30*time.Second)
-		}
+func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
+	if err := s.CheckQuota(message.From.ID); err != nil {
+		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", utils.EscapeMarkdownV2(err.Error())))
 		return
 	}
 
+	url, zip, _, password, quality, name, subs, hardsub := utils.ParseFlags(args)
+	if url == "" {
+		url = textURL(message, args)
+	}
+	if url == "" {
+		replyTranslated(s, message, "invalid_url")
+		return
+	}
 	dests, ok := destsFrom(args)
 	if !ok {
 		s.Reply(message, invalidDestMessage)
 		return
 	}
 
+	request := service.NewTask{
+		Type: taskType, URL: url, FileName: name, Dests: dests,
+		Zip: zip, Password: password, Quality: quality, SubtitleLangs: subs, Hardsub: hardsub,
+		ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyTo(message), UserID: message.From.ID,
+	}
+	if isYTDLPPlaylist(url) {
+		go handleYTDLPPlaylist(s, message, request)
+		return
+	}
 	if quality == "" && (strings.Contains(url, "youtube.com") || strings.Contains(url, "youtu.be")) {
-		showYTDLPQualityMenu(s, message, url, name, zip, password, dests, taskType)
+		showYTDLPQualityMenu(s, message, request)
 		return
 	}
 
-	quality = defaultQuality(s, quality)
-
-	replyID := 0
-	if message.ReplyToMessage != nil {
-		replyID = message.ReplyToMessage.MessageID
-	}
-
-	fileName := name
-
-	task, err := s.TaskManager.CreateTask(taskType, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, false, password, quality, 0, subs, hardsub, dests...)
+	request.Quality = defaultQuality(s, quality)
+	task, err := s.TaskManager.CreateTask(request)
 	if err != nil {
 		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
 		return
 	}
 	s.UpdateSharedDashboard(message.Chat.ID, true)
 	s.HandleAutoDelete(task)
-	slog.Info("YTDLP task created", "taskID", task.ID, "type", taskType, "url", url, "fileName", fileName)
+	slog.Info("YTDLP task created", "taskID", task.ID, "type", taskType, "url", url, "fileName", name)
 }
 
 func isYTDLPPlaylist(rawURL string) bool {
@@ -167,22 +101,14 @@ func isYTDLPPlaylist(rawURL string) bool {
 	return false
 }
 
-func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password string, dests []string, taskType service.TaskType) {
+func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, request service.NewTask) {
 	lang := s.GetUserLanguage(message.From.ID)
-	if isYTDLPPlaylist(url) {
-		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_playlist_error"))
-		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		sentMsg, _ := s.Send(msg)
-		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 15*time.Second)
-		return
-	}
-
 	statusMsg, _ := s.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	resMap, err := s.TaskManager.YTDLPEngine.GetFormats(ctx, url)
+	resMap, err := s.TaskManager.YTDLPEngine.GetFormats(ctx, request.URL)
 	if err != nil {
 		slog.Error("YTDLP analysis failed", "error", err)
 		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(err.Error())))
@@ -192,7 +118,7 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url,
 
 	sortedHeights := getSortedHeights(resMap)
 
-	sessionID := createYTDLPSession(s, url, name, zip, password, dests, taskType)
+	sessionID := createYTDLPSession(s, request)
 	keyboard := buildYTDLPKeyboard(sortedHeights, resMap, sessionID)
 
 	text := i18n.T(lang, "ytdlp_select_quality")
@@ -217,18 +143,11 @@ func getSortedHeights(resMap map[int]downloader.FormatInfo) []int {
 	return heights
 }
 
-func createYTDLPSession(s *service.BotService, url, name string, zip bool, password string, dests []string, taskType service.TaskType) string {
+func createYTDLPSession(s *service.BotService, request service.NewTask) string {
 	sessionID := uuid.New().String()[:12]
 	s.TaskManager.Mu.Lock()
 	defer s.TaskManager.Mu.Unlock()
-	s.TaskManager.YTDLPSessions[sessionID] = &service.YTDLPSession{
-		URL:      url,
-		FileName: name,
-		Zip:      zip,
-		Password: password,
-		Dests:    dests,
-		Type:     taskType,
-	}
+	s.TaskManager.YTDLPSessions[sessionID] = &service.YTDLPSession{Request: request, CreatedAt: time.Now()}
 	return sessionID
 }
 
@@ -287,97 +206,88 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	s.TaskManager.LastStatusMsg[callback.Message.Chat.ID] = callback.Message.MessageID
 	s.TaskManager.Mu.Unlock()
 
-	replyID := 0
-	if callback.Message.ReplyToMessage != nil {
-		replyID = callback.Message.ReplyToMessage.MessageID
-	}
-	fileName := session.FileName
-
-	task, err := s.TaskManager.CreateTask(session.Type, session.URL, fileName, callback.Message.Chat.ID, callback.Message.MessageID, replyID, callback.From.ID, session.Zip, false, session.Password, quality, 0, "", false, session.Dests...)
+	request := session.Request
+	request.Quality = quality
+	request.UserID = callback.From.ID
+	request.MessageID = callback.Message.MessageID
+	task, err := s.TaskManager.CreateTask(request)
 	if err != nil {
 		s.HandleCreateTaskError(callback.Message.Chat.ID, callback.Message.MessageID, err)
 		return
 	}
 	s.UpdateSharedDashboard(callback.Message.Chat.ID, false)
-	slog.Info("YTDLP task created from callback", "taskID", task.ID, "type", session.Type, "quality", quality)
+	slog.Info("YTDLP task created from callback", "taskID", task.ID, "type", request.Type, "quality", quality)
 }
 
-func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password, quality, subs string, hardsub bool, dests []string, taskType service.TaskType) {
+const maxPlaylistItems = 50
+
+var playlistItemDelay = 2 * time.Second
+
+func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, request service.NewTask) {
 	lang := s.GetUserLanguage(message.From.ID)
 	statusMsg, _ := s.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	metadata, err := s.TaskManager.YTDLPEngine.GetPlaylistMetadata(ctx, url)
+	metadata, err := s.TaskManager.YTDLPEngine.GetPlaylistMetadata(ctx, request.URL)
 	if err != nil {
 		slog.Error("Playlist analysis failed", "error", err)
 		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(err.Error())))
 		return
 	}
 
-	if len(metadata.Entries) == 0 {
+	found := len(metadata.Entries)
+	if found == 0 {
 		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, "❌ *Error*\n\nPlaylist kosong atau tidak ditemukan video\\.")
 		return
 	}
 
-	totalItems := len(metadata.Entries)
-	s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, fmt.Sprintf("✅ *Playlist Diterima*\n\n🏷️ *Judul:* %s\n📦 *Jumlah Item:* %d\n\nSedang memproses item playlist\\.\\.\\.", utils.EscapeMarkdownV2(metadata.Title), totalItems))
+	text := fmt.Sprintf("✅ *Playlist Diterima*\n\n🏷️ *Judul:* %s\n📦 *Jumlah Item:* %d", utils.EscapeMarkdownV2(metadata.Title), found)
+	if found > maxPlaylistItems {
+		text += fmt.Sprintf("\n\nHanya %d video pertama yang diunduh\\.", maxPlaylistItems)
+		metadata.Entries = metadata.Entries[:maxPlaylistItems]
+	}
+	s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, text+"\n\nSedang memproses item playlist\\.\\.\\.")
 
-	go handlePlaylistDownload(s, message, metadata, name, zip, password, quality, subs, hardsub, dests, taskType)
+	queuePlaylist(s, metadata, request)
 }
 
-func handlePlaylistDownload(s *service.BotService, message *tgbotapi.Message, metadata *downloader.PlaylistMetadata, name string, _ bool, _, quality, _ string, _ bool, dests []string, taskType service.TaskType) {
-	parentTask, err := s.TaskManager.CreatePlaylistParentTask(
-		metadata.Title,
-		metadata.Entries[0].URL,
-		message.Chat.ID,
-		message.MessageID,
-		message.From.ID,
-		len(metadata.Entries),
-		dests...,
-	)
+func queuePlaylist(s *service.BotService, metadata *downloader.PlaylistMetadata, request service.NewTask) {
+	total := len(metadata.Entries)
+	parent := request
+	parent.FileName = metadata.Title
+	parentTask, err := s.TaskManager.CreatePlaylistParentTask(parent, total)
 	if err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(request.ChatID, request.MessageID, err)
 		return
 	}
 
-	totalItems := len(metadata.Entries)
-	if totalItems > 50 {
-		totalItems = 50
-	}
-
-	for i := 0; i < totalItems; i++ {
-		entry := metadata.Entries[i]
-
-		itemURL := entry.URL
-		if itemURL == "" {
-			itemURL = "https://www.youtube.com/watch?v=" + entry.ID
+	for i, entry := range metadata.Entries {
+		item := request
+		item.Quality = defaultQuality(s, request.Quality)
+		item.URL = entry.URL
+		if item.URL == "" {
+			item.URL = "https://www.youtube.com/watch?v=" + entry.ID
+		}
+		switch {
+		case request.FileName != "":
+			item.FileName = fmt.Sprintf("%02d %s", i+1, request.FileName)
+		case entry.Title != "":
+			item.FileName = entry.Title
+		default:
+			item.FileName = fmt.Sprintf("video_%d", i+1)
 		}
 
-		fileName := name
-		if fileName == "" {
-			fileName = entry.Title
-		}
-		if fileName == "" {
-			fileName = fmt.Sprintf("video_%d", i+1)
-		}
-
-		_, err := s.TaskManager.CreatePlaylistSubTask(
-			parentTask,
-			itemURL,
-			fileName,
-			i+1,
-			len(metadata.Entries),
-			taskType,
-			defaultQuality(s, quality),
-		)
-		if err != nil {
-			// The daily limit is reached, so the remaining videos would fail too.
-			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		if _, err := s.TaskManager.CreatePlaylistSubTask(parentTask, item, i+1, total); err != nil {
+			// The playlist was cancelled or the daily limit is reached, so the remaining videos would fail too.
+			s.TaskManager.SetPlaylistTotal(parentTask, i)
+			if !errors.Is(err, domain.ErrTaskCancelled) {
+				s.HandleCreateTaskError(request.ChatID, request.MessageID, err)
+			}
 			return
 		}
-		s.UpdateSharedDashboard(message.Chat.ID, false)
-		time.Sleep(2 * time.Second)
+		s.UpdateSharedDashboard(request.ChatID, false)
+		time.Sleep(playlistItemDelay)
 	}
 }
