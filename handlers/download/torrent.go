@@ -7,12 +7,13 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func HandleTorrent(s *service.BotService, message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", utils.EscapeMarkdownV2(err.Error())))
+		s.Reply(message, service.GetErrorMessage(i18n.Pick(lang, "BATAS HARIAN HABIS", "QUOTA EXCEEDED"), utils.EscapeMarkdownV2(i18n.Error(lang, err.Error()))))
 		return
 	}
 
@@ -33,7 +34,6 @@ func HandleTorrent(s *service.BotService, message *tgbotapi.Message, args string
 	}
 
 	if url == "" {
-		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_magnet"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		_, _ = s.Send(msg)

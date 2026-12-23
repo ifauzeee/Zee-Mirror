@@ -68,15 +68,15 @@ func TestDriveList_Pages(t *testing.T) {
 			t.Errorf("page %d has %d entries, want %d", page, got, want)
 		}
 	}
-	text := formatDriveFileList("/", files, 2)
-	if !strings.Contains(text, "Halaman `3/3`") || !strings.Contains(text, "Files: `45`") {
+	text := formatDriveFileList("id", "/", files, 2)
+	if !strings.Contains(text, "Halaman `3/3`") || !strings.Contains(text, "File: `45`") {
 		t.Error(text)
 	}
-	if text = formatDriveFileList("/", files, 0); len(text) > 4096 {
+	if text = formatDriveFileList("id", "/", files, 0); len(text) > 4096 {
 		t.Errorf("message has %d bytes", len(text))
 	}
 	s := &service.BotService{}
-	kb := buildDriveNavigationKeyboard(s, files, "docs", 1)
+	kb := buildDriveNavigationKeyboard(s, "id", files, "docs", 1)
 	pager := kb.InlineKeyboard[len(kb.InlineKeyboard)-2]
 	if len(pager) != 2 || !strings.HasPrefix(*pager[0].CallbackData, "dr:p:0:id:") || !strings.HasPrefix(*pager[1].CallbackData, "dr:p:2:id:") {
 		t.Errorf("pager = %+v", pager)

@@ -108,7 +108,7 @@ func (s *AuthService) CheckQuota(userID int64) error {
 
 	if !user.IsActive {
 		if user.ExpiresAt.Valid {
-			return fmt.Errorf("%w: akses anda telah berakhir pada %s", domain.ErrInactive, user.ExpiresAt.Time.Format("02 Jan 2006"))
+			return fmt.Errorf("%w: your access ended on %s", domain.ErrInactive, user.ExpiresAt.Time.Format("02 Jan 2006"))
 		}
 		return domain.ErrInactive
 	}

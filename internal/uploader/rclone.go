@@ -112,7 +112,7 @@ func (r *RcloneUploader) Upload(ctx context.Context, task *domain.Task, onProgre
 				return ctx.Err()
 			}
 			slog.Error("Failed to upload to the second destination", "taskID", task.ID, "dest", task.Dest2, "error", err)
-			onProgress(ProgressUpdate{Error: fmt.Sprintf("Upload ke %s gagal: %v", task.Dest2, err)})
+			onProgress(ProgressUpdate{Error: fmt.Sprintf("Upload to %s failed: %v", task.Dest2, err)})
 		}
 	}
 
@@ -353,7 +353,7 @@ func (r *RcloneUploader) parseRcloneProgress(taskID string, reader io.Reader, on
 			strings.Contains(lowerLine, "token_has_expired") ||
 			strings.Contains(lowerLine, "oauth2") && strings.Contains(lowerLine, "error") {
 			slog.Error("Rclone auth error detected", "taskID", taskID, "line", line)
-			onProgress(ProgressUpdate{Error: "Rclone token expired! Refresh token dengan: docker exec -it zee-mirror-bot rclone config"})
+			onProgress(ProgressUpdate{Error: "Rclone token expired! Refresh it with: docker exec -it zee-mirror-bot rclone config"})
 		}
 
 		allMatches := segmentRegex.FindAllStringSubmatch(line, -1)

@@ -1,9 +1,6 @@
 package i18n
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 var translations = map[string]map[string]string{
 	"id": {
@@ -15,11 +12,11 @@ var translations = map[string]map[string]string{
 		"ytdlp_analysis_failed":       "❌ *Gagal menganalisa video:* %s\n\n_Pastikan URL valid atau coba lagi nanti\\._",
 		"ytdlp_select_quality":        "📽️ *Pilih Kualitas Video*\n\nVideo ini mendukung resolusi berikut:",
 		"ytdlp_no_resolution":         "📽️ *Pilih Kualitas Video*\n\nResolusi tidak terdeteksi, gunakan kualitas terbaik:",
-		"torrent_select_all":          "📦 Select All",
-		"torrent_cancel":              "❌ Cancel",
+		"torrent_select_all":          "📦 Pilih Semua",
+		"torrent_cancel":              "❌ Batal",
 		"telegram_file_limit":         "\n\n⚠️ *Limitasi Telegram:* Bot hanya dapat mengunduh file hingga 20MB melalui server resmi\\. Gunakan *Local Bot API Server* untuk mengunduh file hingga 2GB\\.",
 		"no_active_tasks":             "❌ *Tidak ada task aktif\\.*",
-		"dashboard_refreshed":         "🔄 Dashboard direfresh",
+		"dashboard_refreshed":         "🔄 Status diperbarui",
 		"task_cancelled":              "Task `%s` telah dibatalkan\\.",
 		"batch_cancelled":             "Batch `%s` dibatalkan",
 		"sub_task_cancelled":          "Sub\\-Task `%s` dibatalkan",
@@ -38,135 +35,27 @@ var translations = map[string]map[string]string{
 		"failed":                      "Gagal",
 		"cancelled":                   "Dibatalkan",
 		"invalid_magnet":              "❌ *Error*\n\nBerikan magnet link\\.",
-		"torrent_menu_text":           "🧲 *TORRENT MIRROR*\n━━━━━━━━━━━━━━━━━━━━━━\n\nPilih opsi download untuk torrent ini:\n\n📦 *Select All* \\- Download semua file dalam torrent\n📂 *Browse Files* \\- Pilih file tertentu via Telegram\n\n_Torrent biasanya berisi banyak file dalam folder\\. Gunakan Browse atau Select Files untuk memilih file yang ingin didownload\\._",
+		"torrent_menu_text":           "🧲 *TORRENT*\n━━━━━━━━━━━━━━━━━━━━━━\n\nPilih opsi download untuk torrent ini:\n\n📦 *Pilih Semua* \\- Unduh semua file dalam torrent\n📂 *Pilih File* \\- Unduh file tertentu saja",
 		"torrent_browse_title":        "📂 *Daftar File Torrent*\nTotal: %d file\n\n_Pilih file yang ingin didownload_",
-		"torrent_start_selected":      "🚀 Download Selected",
+		"torrent_start_selected":      "🚀 Unduh Pilihan",
 		"welcome_title":               "ZEE\\-MIRROR BOT",
 		"welcome_content":             "👋 Hai, *%s*\\!\n\nSelamat datang di *ZEE\\-MIRROR*\\.\nBot serbaguna untuk Mirror, Leech, dan Media Tools\\.\n\n🚀 *Didesain untuk kecepatan dan kemudahan\\.*",
 		"help_title":                  "PANDUAN BANTUAN",
 		"help_content":                "Silakan pilih kategori bantuan di bawah untuk melihat detail fungsi dan panduan penggunaan\\.\n\n💡 *Klik tombol untuk membuka sub menu\\.*",
 		"settings_title":              "Pengaturan Bot",
-		"settings_auto_delete":        "Auto Delete Messages",
+		"settings_auto_delete":        "Hapus Pesan Otomatis",
 		"settings_auto_delete_desc":   "Hapus pesan status setelah task selesai \\(60 detik\\)",
-		"settings_default_mode":       "Default Mode",
+		"settings_default_mode":       "Mode Bawaan",
 		"settings_default_mode_desc":  "Mode yang digunakan saat tidak ada flag",
-		"settings_ytdlp_quality":      "YT\\-DLP Quality",
+		"settings_ytdlp_quality":      "Kualitas YT\\-DLP",
 		"settings_ytdlp_quality_desc": "Kualitas default untuk YT\\-DLP",
 		"settings_cookies":            "Cookies",
 		"settings_cookies_desc":       "Status file cookies untuk situs yang butuh login",
-		"settings_language":           "Language / Bahasa",
+		"settings_language":           "Bahasa",
 		"settings_footer":             "Klik tombol di bawah untuk mengubah pengaturan\\.",
-		"settings_cookies_missing":    "Missing",
-		"settings_cookies_installed":  "Installed",
+		"settings_cookies_missing":    "Belum ada",
+		"settings_cookies_installed":  "Terpasang",
 		"settings_select_language":    "🌐 *Pilih Bahasa*",
-	},
-	"ja": {
-		"extracting":                  "展開中",
-		"zipping":                     "圧縮中",
-		"processing":                  "処理中",
-		"torrent_select_all":          "📦 すべて選択",
-		"torrent_cancel":              "❌ キャンセル",
-		"torrent_start_selected":      "🚀 選択したファイルをダウンロード",
-		"telegram_file_limit":         "\n\n⚠️ *Telegramの制限:* 公式サーバーでは20MBまでのファイルしかダウンロードできません。2GBまでのファイルには *Local Bot API Server* を使用してください。",
-		"no_active_tasks":             "❌ *実行中のタスクはありません。*",
-		"dashboard_refreshed":         "🔄 ダッシュボードを更新しました",
-		"task_cancelled":              "タスク `%s` をキャンセルしました。",
-		"batch_cancelled":             "バッチ `%s` をキャンセルしました",
-		"sub_task_cancelled":          "サブタスク `%s` をキャンセルしました",
-		"task_not_found":              "タスク/バッチ `%s` が見つかりません",
-		"admin_only":                  "この機能は管理者/オーナー専用です。",
-		"not_task_owner":              "キャンセルできるのはタスクの所有者または管理者のみです。",
-		"all_tasks_cancelled":         "%d 件の実行中のタスク/バッチをキャンセルしました。",
-		"invalid_magnet":              "❌ *エラー*\n\nマグネットリンクを入力してください。",
-		"torrent_menu_text":           "🧲 *TORRENT MIRROR*\n━━━━━━━━━━━━━━━━━━━━━━\n\nこのトレントのダウンロード方法を選択してください:\n\n📦 *すべて選択* \\- すべてのファイルをダウンロード\n📂 *Browse Files* \\- ファイルを選んでダウンロード",
-		"torrent_browse_title":        "📂 *トレントのファイル一覧*\n合計: %d ファイル\n\n_ダウンロードするファイルを選択してください_",
-		"help_content":                "下のカテゴリを選ぶと、機能の詳細と使い方が表示されます。\n\n💡 *ボタンを押すとサブメニューが開きます。*",
-		"invalid_url":                 "❌ *無効なURL*\n\n正しいURLを提供してください。",
-		"reply_required":              "❌ *エラー*\n\nファイルに返信するか、URLを提供してください。",
-		"ytdlp_analysis":              "🎬 ビデオ品質を分析中...",
-		"ytdlp_analysis_failed":       "❌ *ビデオの分析に失敗しました:* %s\n\n_URLが有効であることを確認するか、後で再試行してください。_",
-		"ytdlp_select_quality":        "📽️ *ビデオ品質を選択*\n\nこのビデオは以下の解像度をサポートしています:",
-		"ytdlp_no_resolution":         "📽️ *ビデオ品質を選択*\n\n解像度が検出されませんでした。最高の品質を使用します:",
-		"status_completed":            "完了！",
-		"status_failed":               "失敗！",
-		"queued":                      "待機中",
-		"downloading":                 "ダウンロード中",
-		"fetching":                    "テレグラムから取得中",
-		"uploading":                   "アップロード中",
-		"completed":                   "完了",
-		"failed":                      "失敗",
-		"cancelled":                   "キャンセル済み",
-		"welcome_title":               "ZEE\\-MIRROR ボット",
-		"welcome_content":             "👋 こんにちは、*%s*！\n\n*ZEE\\-MIRROR*へようこそ。\nミラー、リーチ、メディアツールのための多機能ボットです。\n\n🚀 *スピードと使いやすさを追求した設計。*",
-		"help_title":                  "ヘルプガイド",
-		"settings_title":              "ボット設定",
-		"settings_auto_delete":        "メッセージの自動削除",
-		"settings_auto_delete_desc":   "タスク完了後にステータスメッセージを削除 \\(60秒\\)",
-		"settings_default_mode":       "デフォルトモード",
-		"settings_default_mode_desc":  "フラグがない場合に使用されるモード",
-		"settings_ytdlp_quality":      "YT\\-DLP 品質",
-		"settings_ytdlp_quality_desc": "YT\\-DLP のデフォルト品質",
-		"settings_cookies":            "クッキー",
-		"settings_cookies_desc":       "ログインが必要なサイトのクッキーファイルステータス",
-		"settings_language":           "言語",
-		"settings_footer":             "下のボタンをクリックして設定を変更してください\\。",
-		"settings_cookies_missing":    "未インストール",
-		"settings_cookies_installed":  "インストール済み",
-		"settings_select_language":    "🌐 *言語を選択*",
-	},
-	"zh": {
-		"extracting":                  "解压中",
-		"zipping":                     "压缩中",
-		"processing":                  "处理中",
-		"torrent_select_all":          "📦 全选",
-		"torrent_cancel":              "❌ 取消",
-		"torrent_start_selected":      "🚀 下载所选文件",
-		"telegram_file_limit":         "\n\n⚠️ *Telegram 限制:* 官方服务器只能下载 20MB 以内的文件。请使用 *Local Bot API Server* 下载最大 2GB 的文件。",
-		"no_active_tasks":             "❌ *没有进行中的任务。*",
-		"dashboard_refreshed":         "🔄 面板已刷新",
-		"task_cancelled":              "任务 `%s` 已取消。",
-		"batch_cancelled":             "批量任务 `%s` 已取消",
-		"sub_task_cancelled":          "子任务 `%s` 已取消",
-		"task_not_found":              "未找到任务/批量任务 `%s`",
-		"admin_only":                  "此功能仅限管理员/所有者使用。",
-		"not_task_owner":              "只有任务所有者或管理员可以取消。",
-		"all_tasks_cancelled":         "已取消 %d 个进行中的任务/批量任务。",
-		"invalid_magnet":              "❌ *错误*\n\n请提供磁力链接。",
-		"torrent_menu_text":           "🧲 *TORRENT MIRROR*\n━━━━━━━━━━━━━━━━━━━━━━\n\n请选择此种子的下载方式:\n\n📦 *全选* \\- 下载种子中的所有文件\n📂 *Browse Files* \\- 选择要下载的文件",
-		"torrent_browse_title":        "📂 *种子文件列表*\n共 %d 个文件\n\n_请选择要下载的文件_",
-		"help_content":                "请选择下方的帮助类别，查看功能说明和使用方法。\n\n💡 *点击按钮打开子菜单。*",
-		"invalid_url":                 "❌ *无效URL*\n\n请提供正确的URL。",
-		"reply_required":              "❌ *错误*\n\n请回复文件或提供URL。",
-		"ytdlp_analysis":              "🎬 正在分析视频质量...",
-		"ytdlp_analysis_failed":       "❌ *分析视频失败:* %s\n\n_请确保URL有效或稍后重试。_",
-		"ytdlp_select_quality":        "📽️ *选择视频质量*\n\n此视频支持以下分辨率:",
-		"ytdlp_no_resolution":         "📽️ *选择视频质量*\n\n未检测到分辨率，使用最佳质量:",
-		"status_completed":            "已完成！",
-		"status_failed":               "已失败！",
-		"queued":                      "排队中",
-		"downloading":                 "下载中",
-		"fetching":                    "正在从Telegram获取",
-		"uploading":                   "上传中",
-		"completed":                   "已完成",
-		"failed":                      "已失败",
-		"cancelled":                   "已取消",
-		"welcome_title":               "ZEE\\-MIRROR 机器人",
-		"welcome_content":             "👋 你好，*%s*！\n\n欢迎使用 *ZEE\\-MIRROR*。\n一款用于镜像、离线转换和媒体工具的多功能机器人。\n\n🚀 *专为速度和易用性打造。*",
-		"help_title":                  "帮助指南",
-		"settings_title":              "机器人设置",
-		"settings_auto_delete":        "自动删除消息",
-		"settings_auto_delete_desc":   "任务完成后删除状态消息 \\(60秒\\)",
-		"settings_default_mode":       "默认模式",
-		"settings_default_mode_desc":  "未提供标志时使用的模式",
-		"settings_ytdlp_quality":      "YT\\-DLP 质量",
-		"settings_ytdlp_quality_desc": "YT\\-DLP 的默认质量",
-		"settings_cookies":            "Cookies",
-		"settings_cookies_desc":       "需要登录的网站的 Cookies 文件状态",
-		"settings_language":           "语言",
-		"settings_footer":             "点击下方按钮更改设置\\。",
-		"settings_cookies_missing":    "缺失",
-		"settings_cookies_installed":  "已安装",
-		"settings_select_language":    "🌐 *选择语言*",
 	},
 	"en": {
 		"extracting":                  "Extracting",
@@ -200,7 +89,7 @@ var translations = map[string]map[string]string{
 		"failed":                      "Failed",
 		"cancelled":                   "Cancelled",
 		"invalid_magnet":              "❌ *Error*\n\nPlease provide a magnet link\\.",
-		"torrent_menu_text":           "🧲 *TORRENT MIRROR*\n━━━━━━━━━━━━━━━━━━━━━━\n\nChoose download options for this torrent:\n\n📦 *Select All* \\- Download all files in the torrent\n📂 *Browse Files* \\- Select specific files via Telegram\n\n_Torrents usually contain many files in a folder\\. Use Browse Files to choose specific files to download\\._",
+		"torrent_menu_text":           "🧲 *TORRENT*\n━━━━━━━━━━━━━━━━━━━━━━\n\nChoose download options for this torrent:\n\n📦 *Select All* \\- Download all files in the torrent\n📂 *Choose Files* \\- Download only some of them",
 		"torrent_browse_title":        "📂 *Torrent File List*\nTotal: %d files\n\n_Choose which files to download_",
 		"torrent_start_selected":      "🚀 Download Selected",
 		"welcome_title":               "ZEE\\-MIRROR BOT",
@@ -224,27 +113,28 @@ var translations = map[string]map[string]string{
 	},
 }
 
+const english = "en"
+
+// Pick returns the text in the language of the user, which is Indonesian unless they chose English.
+func Pick(lang, indonesian, inEnglish string) string {
+	if lang == english {
+		return inEnglish
+	}
+	return indonesian
+}
+
+// Text is a text in both languages, for tables that are written before the user is known.
+type Text struct{ Indonesian, English string }
+
+func (t Text) In(lang string) string {
+	return Pick(lang, t.Indonesian, t.English)
+}
+
 func T(lang, key string, args ...any) string {
-	if lang == "" {
-		lang = "id"
-	}
-	lang = strings.ToLower(lang)
-
-	t, ok := translations[lang]
+	msg, ok := translations[Pick(lang, "id", english)][key]
 	if !ok {
-		t = translations["id"]
+		return key
 	}
-
-	msg, ok := t[key]
-	if !ok {
-		if lang != "id" {
-			msg = translations["id"][key]
-		}
-		if msg == "" {
-			return key
-		}
-	}
-
 	if len(args) > 0 {
 		return fmt.Sprintf(msg, args...)
 	}

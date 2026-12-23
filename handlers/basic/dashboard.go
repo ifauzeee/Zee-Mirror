@@ -11,20 +11,23 @@ import (
 	"zee-mirror/handlers/file"
 	"zee-mirror/handlers/storage"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 var menuButton = tgbotapi.NewInlineKeyboardButtonData("Menu", "dashboard:back")
 
 // showPage replaces the menu with a page that has a way back.
 func showPage(s *service.BotService, callback *tgbotapi.CallbackQuery, text string) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	kb := tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(menuButton,
-		tgbotapi.NewInlineKeyboardButtonData("Tutup", "dashboard:"+CmdClose)))
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Tutup", "Close"), "dashboard:"+CmdClose)))
 	s.EditMessageWithMarkup(callback.Message.Chat.ID, callback.Message.MessageID, text, &kb)
 }
 
 func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	_, action, _ := strings.Cut(callback.Data, ":")
 	action, page, _ := strings.Cut(action, ":")
 	chatID, messageID := callback.Message.Chat.ID, callback.Message.MessageID
@@ -46,12 +49,12 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 		s.HandleStatus(message)
 	case "ping":
 		start := time.Now()
-		showPage(s, callback, "🏓 *Pinging\\.\\.\\.*")
+		showPage(s, callback, i18n.Pick(lang, "🏓 *Mengukur\\.\\.\\.*", "🏓 *Pinging\\.\\.\\.*"))
 		showPage(s, callback, fmt.Sprintf("🏓 *Pong\\!* `%v`", time.Since(start).Round(time.Millisecond)))
 	case "speed":
-		showPage(s, callback, "🚀 *Running Speedtest\\.\\.\\.*")
+		showPage(s, callback, i18n.Pick(lang, "🚀 *Menjalankan speedtest\\.\\.\\.*", "🚀 *Running a speedtest\\.\\.\\.*"))
 		go func() {
-			text, _, _ := speedtest()
+			text, _, _ := speedtest(lang)
 			showPage(s, callback, text)
 		}()
 	case "stats":
@@ -61,11 +64,10 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 	case "files":
 		file.ShowDriveList(s, message, "", messageID, 0)
 	case "media":
-		showPage(s, callback, mediaMenuText)
+		showPage(s, callback, mediaMenuText(lang))
 	case "system":
-		showPage(s, callback, s.FormatSystemStats(s.GetSystemStats()))
+		showPage(s, callback, s.FormatSystemStats(lang, s.GetSystemStats()))
 	case "back":
-		lang := s.GetUserLanguage(callback.From.ID)
 		kb := service.GetStartKeyboard(lang)
 		s.EditMessageWithMarkup(chatID, messageID, service.GetWelcomeMessage(lang, callback.From.FirstName), &kb)
 	case CmdClose:
@@ -76,29 +78,44 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 }
 
 func showStats(s *service.BotService, callback *tgbotapi.CallbackQuery) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	ctx := context.Background()
 	stats, err := s.DB.GetBotStats(ctx)
 	if err != nil {
-		showPage(s, callback, "❌ *Gagal mengambil statistik*")
+		showPage(s, callback, i18n.Pick(lang, "❌ *Gagal mengambil statistik*", "❌ *Could not load the statistics*"))
 		return
 	}
 	userStats, _ := s.DB.GetUserStats(ctx, callback.From.ID)
 	dailyStats, _ := s.DB.GetTodayStats(ctx)
 	userDailyStats, _ := s.DB.GetUserTodayStats(ctx, callback.From.ID)
 
-	kb := statsKeyboardFor(callback.Message)
+	kb := statsKeyboardFor(lang, callback.Message)
 	s.EditMessageWithMarkup(callback.Message.Chat.ID, callback.Message.MessageID,
-		FormatStatsMessage(stats, userStats, dailyStats, userDailyStats), &kb)
+		FormatStatsMessage(lang, stats, userStats, dailyStats, userDailyStats), &kb)
 }
 
-var mediaMenuText = service.ProfessionalMessage("MEDIA PROCESSING", "Operasi media untuk video/audio:\n\n"+
-	"• `/extractaudio` ─ Ambil audio dari video\n"+
-	"• `/compress` ─ Kompres ukuran video\n"+
-	"• `/thumbnail` ─ Generate thumbnail\n"+
-	"• `/screenshots` ─ Multi screenshot\n"+
-	"• `/subtitle` ─ Soft\\-sub \\(Embed subtitle\\)\n"+
-	"• `/hardsub` ─ Hard\\-sub \\(Burn subtitle\\)\n"+
-	"• `/rescale` ─ Ubah resolusi video\n"+
-	"• `/convert` ─ Konversi format file\n"+
-	"• `/mediainfo` ─ Info detail file\n\n"+
-	"💡 *Cara pakai:* Reply ke file video dengan command")
+func mediaMenuText(lang string) string {
+	return service.ProfessionalMessage(i18n.Pick(lang, "ALAT MEDIA", "MEDIA TOOLS"), i18n.Pick(lang,
+		"Perintah untuk video/audio:\n\n"+
+			"• `/extractaudio` ─ Ambil audio dari video\n"+
+			"• `/compress` ─ Kompres ukuran video\n"+
+			"• `/thumbnail` ─ Buat thumbnail\n"+
+			"• `/screenshots` ─ Ambil beberapa screenshot\n"+
+			"• `/subtitle` ─ Tambahkan subtitle \\(soft\\-sub\\)\n"+
+			"• `/hardsub` ─ Bakar subtitle ke video \\(hard\\-sub\\)\n"+
+			"• `/rescale` ─ Ubah resolusi video\n"+
+			"• `/convert` ─ Ubah format file\n"+
+			"• `/mediainfo` ─ Info detail file\n\n"+
+			"💡 *Cara pakai:* Reply ke file video dengan perintah di atas",
+		"Commands for video/audio:\n\n"+
+			"• `/extractaudio` ─ Extract the audio of a video\n"+
+			"• `/compress` ─ Make a video smaller\n"+
+			"• `/thumbnail` ─ Create a thumbnail\n"+
+			"• `/screenshots` ─ Take several screenshots\n"+
+			"• `/subtitle` ─ Add a subtitle \\(soft\\-sub\\)\n"+
+			"• `/hardsub` ─ Burn a subtitle into the video \\(hard\\-sub\\)\n"+
+			"• `/rescale` ─ Change the resolution of a video\n"+
+			"• `/convert` ─ Convert to another format\n"+
+			"• `/mediainfo` ─ Details of a file\n\n"+
+			"💡 *How to use:* Reply to a video file with one of these commands"))
+}

@@ -26,7 +26,7 @@ func TestProfessionalMessage(t *testing.T) {
 
 func TestHelpDetailMessage(t *testing.T) {
 	t.Run("AllFields", func(t *testing.T) {
-		result := service.HelpDetailMessage("TEST", "usage text", "how to use", "example code", "extra info")
+		result := service.HelpDetailMessage("id", "TEST", "usage text", "how to use", "example code", "extra info")
 		assert.Contains(t, result, "TEST")
 		assert.Contains(t, result, "usage text")
 		assert.Contains(t, result, "how to use")
@@ -35,7 +35,7 @@ func TestHelpDetailMessage(t *testing.T) {
 	})
 
 	t.Run("EmptyExtra", func(t *testing.T) {
-		result := service.HelpDetailMessage("TEST", "usage", "how to", "example", "")
+		result := service.HelpDetailMessage("id", "TEST", "usage", "how to", "example", "")
 		assert.Contains(t, result, "TEST")
 		assert.Contains(t, result, "usage")
 		assert.NotContains(t, result, "extra info")
@@ -43,7 +43,7 @@ func TestHelpDetailMessage(t *testing.T) {
 }
 
 func TestGetStatusHeader(t *testing.T) {
-	result := service.GetStatusHeader()
+	result := service.GetStatusHeader("id")
 	assert.Contains(t, result, "STATUS TASK AKTIF")
 }
 

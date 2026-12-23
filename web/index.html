@@ -160,6 +160,11 @@
       background: var(--surface-2);
     }
 
+    .lang-btn {
+      font-size: 12px;
+      font-weight: 600;
+    }
+
     .icon-btn .icon {
       width: 16px;
     }
@@ -849,26 +854,27 @@
         <div class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></div>
         <div>
           <div class="brand-name">Zee-Mirror</div>
-          <div class="brand-sub">Download management system</div>
+          <div class="brand-sub" data-en="Download manager">Pengelola unduhan</div>
         </div>
       </div>
 
-      <div class="login-title">Welcome back.</div>
-      <div class="login-desc">Masukkan dashboard token untuk melanjutkan.</div>
+      <div class="login-title" data-en="Welcome back.">Selamat datang.</div>
+      <div class="login-desc" data-en="Enter the dashboard token to continue.">Masukkan token dashboard untuk melanjutkan.</div>
 
       <form id="loginForm">
         <div class="input-wrap">
           <svg class="icon" aria-hidden="true"><use href="#i-key-round"></use></svg>
-          <label class="sr-only" for="key">Dashboard token</label>
-          <input class="input" id="key" type="password" placeholder="Dashboard token" autocomplete="current-password"
+          <label class="sr-only" for="key" data-en="Dashboard token">Token dashboard</label>
+          <input class="input" id="key" type="password" placeholder="Token dashboard" data-en-placeholder="Dashboard token" autocomplete="current-password"
             required>
         </div>
         <button class="primary-btn" id="loginBtn">
           <svg class="icon" aria-hidden="true"><use href="#i-log-in"></use></svg>
-          Masuk ke Dashboard
+          <span data-en="Log in">Masuk</span>
         </button>
         <div class="error-text" id="loginError" role="alert"></div>
       </form>
+      <button class="icon-btn lang-btn"></button>
     </div>
   </div>
 
@@ -882,18 +888,19 @@
           <div class="brand-name">Zee-Mirror</div>
         </div>
         <div class="top-actions">
-          <button class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
+          <button class="icon-btn lang-btn"></button>
+          <button class="icon-btn" id="themeToggle">
             <svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg>
           </button>
-          <button class="logout-btn" id="logout">Keluar</button>
+          <button class="logout-btn" id="logout" data-en="Log out">Keluar</button>
         </div>
       </header>
 
       <section class="page-heading">
         <div>
-          <div class="eyebrow">Dashboard Overview</div>
-          <h1>Control Center.</h1>
-          <div class="subtitle">Kelola dan pantau seluruh aktivitas mirror kamu.</div>
+          <div class="eyebrow" data-en="Overview">Ringkasan</div>
+          <h1 data-en="Dashboard">Dashboard</h1>
+          <div class="subtitle" data-en="Watch and manage the downloads of the bot.">Pantau dan kelola unduhan bot.</div>
         </div>
         <div class="date-label" id="dateLabel"></div>
       </section>
@@ -902,43 +909,43 @@
       <section class="stats-grid" id="stats">
         <div class="stat-card">
           <div class="stat-top">
-            Total Tasks
+            <span data-en="Total Tasks">Total Task</span>
             <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-database"></use></svg></span>
           </div>
           <div class="stat-value" id="statTotal">—</div>
-          <div class="stat-note">Data dari server</div>
+          <div class="stat-note" data-en="Loading">Memuat data</div>
         </div>
 
         <div class="stat-card">
           <div class="stat-top">
-            Active Tasks
+            <span data-en="Active Tasks">Task Aktif</span>
             <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg></span>
           </div>
           <div class="stat-value" id="statActive">—</div>
-          <div class="stat-note">Tugas sedang berjalan</div>
+          <div class="stat-note" data-en="Running now">Sedang berjalan</div>
         </div>
 
         <div class="stat-card">
           <div class="stat-top">
-            Connection
+            <span data-en="Connection">Koneksi</span>
             <span class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-radio"></use></svg></span>
           </div>
           <div class="stat-value" id="statConnection">Offline</div>
-          <div class="stat-note">WebSocket status</div>
+          <div class="stat-note" data-en="Connection to the server">Sambungan ke server</div>
         </div>
       </section>
 
       <!-- SYSTEM MONITOR -->
       <section class="section">
         <div class="section-heading">
-          <div class="section-title">System Monitor</div>
-          <div class="section-caption">Real-time server resources</div>
+          <div class="section-title" data-en="Server Status">Kondisi Server</div>
+          <div class="section-caption" data-en="Updated live">Diperbarui langsung</div>
         </div>
 
         <div class="system-grid">
           <div class="system-card">
             <div class="system-header">
-              CPU Usage
+              <span data-en="CPU Usage">Pemakaian CPU</span>
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-cpu"></use></svg>
             </div>
             <div class="system-value" id="cpuValue">—%</div>
@@ -949,7 +956,7 @@
 
           <div class="system-card">
             <div class="system-header">
-              RAM Usage
+              <span data-en="RAM Usage">Pemakaian RAM</span>
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-memory-stick"></use></svg>
             </div>
             <div class="system-value" id="ramValue">—%</div>
@@ -960,7 +967,7 @@
 
           <div class="system-card">
             <div class="system-header">
-              Disk Usage
+              <span data-en="Disk Usage">Pemakaian Disk</span>
               <svg class="icon" style="width: 15px" aria-hidden="true"><use href="#i-hard-drive"></use></svg>
             </div>
             <div class="system-value" id="diskValue">—%</div>
@@ -974,21 +981,21 @@
       <!-- ADD MIRROR -->
       <section class="section">
         <div class="section-heading">
-          <div class="section-title">Create New Mirror</div>
-          <div class="section-caption">URL / Magnet Link</div>
+          <div class="section-title" data-en="Add Mirror">Tambah Mirror</div>
+          <div class="section-caption" data-en="URL or magnet link">URL atau link magnet</div>
         </div>
 
         <div class="add-card">
-          <div class="add-heading">Masukkan link yang ingin di-mirror</div>
+          <div class="add-heading" data-en="Enter the link you want to mirror">Masukkan link yang ingin di-mirror</div>
           <form class="add-form" id="addForm">
             <div class="input-wrap">
               <svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>
-              <label class="sr-only" for="url">Link atau magnet</label>
-              <input class="input" id="url" placeholder="https://example.com/file.zip atau magnet:..." required>
+              <label class="sr-only" for="url" data-en="Link or magnet">Link atau magnet</label>
+              <input class="input" id="url" placeholder="https://example.com/file.zip atau magnet:..." data-en-placeholder="https://example.com/file.zip or magnet:..." required>
             </div>
             <button class="primary-btn" id="mirrorBtn">
               <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-              Create Mirror
+              <span data-en="Add">Tambah</span>
             </button>
           </form>
         </div>
@@ -998,18 +1005,17 @@
       <section class="section">
         <div class="section-heading">
           <div>
-            <div class="section-title">Mirror Tasks</div>
-            <div class="section-caption">Monitor aktivitas download dan upload.</div>
+            <div class="section-title" data-en="Mirror Tasks">Task Mirror</div>
+            <div class="section-caption" data-en="Download and upload progress.">Progres download dan upload.</div>
           </div>
-          <div class="task-count" id="taskCount">— Tasks</div>
+          <div class="task-count" id="taskCount"></div>
         </div>
 
         <div class="task-list" id="tasks"></div>
       </section>
 
       <footer class="footer">
-        <span>© <span id="year"></span> Zee-Mirror. All rights reserved.</span>
-        <span>Built for performance.</span>
+        <span>© <span id="year"></span> Zee-Mirror</span>
       </footer>
 
     </main>

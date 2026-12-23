@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/torrent"
 
-	"github.com/shirou/gopsutil/v3/mem"
+	"github.com/shirou/gopsutil/v4/mem"
 )
 
 type SystemStats struct {
@@ -50,33 +51,33 @@ func (s *BotService) GetSystemStats() SystemStats {
 	return stats
 }
 
-func (s *BotService) FormatSystemStats(stats SystemStats) string {
+func (s *BotService) FormatSystemStats(lang string, stats SystemStats) string {
 	var content strings.Builder
 
-	content.WriteString("⏱️ *RUNTIME*\n")
-	fmt.Fprintf(&content, "• Uptime: `%s`\n", utils.EscapeMarkdownV2(formatUptime(stats.Uptime)))
-	fmt.Fprintf(&content, "• Started: `%s`\n", utils.EscapeMarkdownV2(stats.StartTime.Format("02 Jan 15:04")))
+	content.WriteString(i18n.Pick(lang, "⏱️ *BOT*\n", "⏱️ *RUNTIME*\n"))
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Berjalan selama: `%s`\n", "• Uptime: `%s`\n"), utils.EscapeMarkdownV2(formatUptime(stats.Uptime)))
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Mulai: `%s`\n", "• Started: `%s`\n"), utils.EscapeMarkdownV2(stats.StartTime.Format("02 Jan 15:04")))
 	fmt.Fprintf(&content, "• Goroutines: `%d`\n\n", stats.GoRoutines)
 
-	content.WriteString("📥 *TASKS*\n")
-	fmt.Fprintf(&content, "• Active: `%d`\n", stats.ActiveTasks)
-	fmt.Fprintf(&content, "• Queued: `%d`\n\n", stats.QueuedTasks)
+	content.WriteString(i18n.Pick(lang, "📥 *TASK*\n", "📥 *TASKS*\n"))
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Aktif: `%d`\n", "• Active: `%d`\n"), stats.ActiveTasks)
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Antrean: `%d`\n\n", "• Queued: `%d`\n\n"), stats.QueuedTasks)
 
-	content.WriteString("💾 *MEMORY USAGE*\n")
+	content.WriteString(i18n.Pick(lang, "💾 *MEMORI*\n", "💾 *MEMORY*\n"))
 	memBar := createUsageBar(stats.MemoryUsage, 12)
-	fmt.Fprintf(&content, "• Used: `%s / %s`\n",
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Terpakai: `%s / %s`\n", "• Used: `%s / %s`\n"),
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.MemoryUsed)),
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.MemoryTotal)))
 	fmt.Fprintf(&content, "%s\n\n", utils.EscapeMarkdownV2(memBar))
 
-	content.WriteString("💿 *DISK STORAGE*\n")
+	content.WriteString(i18n.Pick(lang, "💿 *DISK*\n", "💿 *DISK STORAGE*\n"))
 	diskBar := createUsageBar(stats.DiskUsage, 12)
-	fmt.Fprintf(&content, "• Used: `%s / %s`\n",
+	fmt.Fprintf(&content, i18n.Pick(lang, "• Terpakai: `%s / %s`\n", "• Used: `%s / %s`\n"),
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.DiskUsed)),
 		utils.EscapeMarkdownV2(utils.FormatBytesUint64(stats.DiskTotal)))
 	content.WriteString(utils.EscapeMarkdownV2(diskBar))
 
-	return ProfessionalMessage("SYSTEM RESOURCES", content.String())
+	return ProfessionalMessage(i18n.Pick(lang, "SUMBER DAYA SISTEM", "SYSTEM RESOURCES"), content.String())
 }
 
 func formatUptime(d time.Duration) string {
@@ -130,46 +131,46 @@ func (s *BotService) Aria2Version() (string, error) {
 	return "unknown", nil
 }
 
-func (s *BotService) PerformHealthChecks() []HealthCheck {
+func (s *BotService) PerformHealthChecks(lang string) []HealthCheck {
 	var checks []HealthCheck
 
 	aria2Check := HealthCheck{Name: "Aria2"}
 	if version, err := s.Aria2Version(); err == nil {
 		aria2Check.Status = IconOK
-		aria2Check.Message = "Running, version " + version
+		aria2Check.Message = i18n.Pick(lang, "Berjalan, versi ", "Running, version ") + version
 		aria2Check.Healthy = true
 	} else {
 		aria2Check.Status = IconError
-		aria2Check.Message = "Not answering"
+		aria2Check.Message = i18n.Pick(lang, "Tidak menjawab", "Not answering")
 	}
 	checks = append(checks, aria2Check)
 
 	rcloneCheck := HealthCheck{Name: "Rclone"}
 	if _, err := os.Stat(s.TaskManager.ConfigDir + "/rclone.conf"); err == nil {
 		rcloneCheck.Status = IconOK
-		rcloneCheck.Message = "Config file found"
+		rcloneCheck.Message = i18n.Pick(lang, "File konfigurasi ada", "Config file found")
 		rcloneCheck.Healthy = true
 	} else {
 		rcloneCheck.Status = IconError
-		rcloneCheck.Message = "Config file missing"
+		rcloneCheck.Message = i18n.Pick(lang, "File konfigurasi tidak ada", "Config file missing")
 		rcloneCheck.Healthy = false
 	}
 	checks = append(checks, rcloneCheck)
 
-	diskCheck := HealthCheck{Name: "Disk Space"}
+	diskCheck := HealthCheck{Name: i18n.Pick(lang, "Ruang Disk", "Disk Space")}
 	diskUsage := s.diskStats().UsedPercent
 	switch {
 	case diskUsage < 85:
 		diskCheck.Status = IconOK
-		diskCheck.Message = fmt.Sprintf("%.1f%% used", diskUsage)
+		diskCheck.Message = fmt.Sprintf(i18n.Pick(lang, "%.1f%% terpakai", "%.1f%% used"), diskUsage)
 		diskCheck.Healthy = true
 	case diskUsage < 95:
 		diskCheck.Status = "⚠️ WARNING"
-		diskCheck.Message = fmt.Sprintf("%.1f%% used - Low space", diskUsage)
+		diskCheck.Message = fmt.Sprintf(i18n.Pick(lang, "%.1f%% terpakai, hampir penuh", "%.1f%% used, running low"), diskUsage)
 		diskCheck.Healthy = true
 	default:
 		diskCheck.Status = "❌ CRITICAL"
-		diskCheck.Message = fmt.Sprintf("%.1f%% used - Very low!", diskUsage)
+		diskCheck.Message = fmt.Sprintf(i18n.Pick(lang, "%.1f%% terpakai, sangat penuh!", "%.1f%% used, almost full!"), diskUsage)
 		diskCheck.Healthy = false
 	}
 	checks = append(checks, diskCheck)
@@ -178,23 +179,23 @@ func (s *BotService) PerformHealthChecks() []HealthCheck {
 	ctx := context.Background()
 	if err := s.DB.Ping(ctx); err == nil {
 		dbCheck.Status = IconOK
-		dbCheck.Message = "Connection OK"
+		dbCheck.Message = i18n.Pick(lang, "Terhubung", "Connected")
 		dbCheck.Healthy = true
 	} else {
 		dbCheck.Status = IconError
-		dbCheck.Message = "Database error"
+		dbCheck.Message = i18n.Pick(lang, "Database bermasalah", "Database error")
 		dbCheck.Healthy = false
 	}
 	checks = append(checks, dbCheck)
 
-	dlCheck := HealthCheck{Name: "Download Dir"}
+	dlCheck := HealthCheck{Name: i18n.Pick(lang, "Folder Download", "Download Folder")}
 	if info, err := os.Stat(s.Config.DownloadDir); err == nil && info.IsDir() {
 		dlCheck.Status = IconOK
-		dlCheck.Message = "Directory accessible"
+		dlCheck.Message = i18n.Pick(lang, "Folder bisa dibuka", "Folder is accessible")
 		dlCheck.Healthy = true
 	} else {
 		dlCheck.Status = IconError
-		dlCheck.Message = "Directory not accessible"
+		dlCheck.Message = i18n.Pick(lang, "Folder tidak bisa dibuka", "Folder is not accessible")
 		dlCheck.Healthy = false
 	}
 	checks = append(checks, dlCheck)
@@ -202,7 +203,7 @@ func (s *BotService) PerformHealthChecks() []HealthCheck {
 	return checks
 }
 
-func (s *BotService) FormatHealthCheck(checks []HealthCheck) string {
+func (s *BotService) FormatHealthCheck(lang string, checks []HealthCheck) string {
 	var content strings.Builder
 
 	allHealthy := true
@@ -213,9 +214,9 @@ func (s *BotService) FormatHealthCheck(checks []HealthCheck) string {
 		}
 	}
 
-	status := "🟢 *SYSTEMS NORMAL*"
+	status := i18n.Pick(lang, "🟢 *SEMUA NORMAL*", "🟢 *ALL NORMAL*")
 	if !allHealthy {
-		status = "🔴 *ISSUES DETECTED*"
+		status = i18n.Pick(lang, "🔴 *ADA MASALAH*", "🔴 *PROBLEMS FOUND*")
 	}
 
 	fmt.Fprintf(&content, "STATUS: %s\n%s\n\n", status, CompactSeparator)
@@ -234,9 +235,9 @@ func (s *BotService) FormatHealthCheck(checks []HealthCheck) string {
 		fmt.Fprintf(&content, "└ _%s_\n", utils.EscapeMarkdownV2(c.Message))
 	}
 
-	fmt.Fprintf(&content, "\n%s\n🕐 Checked: `%s`", CompactSeparator, utils.EscapeMarkdownV2(time.Now().Format("15:04:05")))
+	fmt.Fprintf(&content, i18n.Pick(lang, "\n%s\n🕐 Diperiksa: `%s`", "\n%s\n🕐 Checked: `%s`"), CompactSeparator, utils.EscapeMarkdownV2(time.Now().Format("15:04:05")))
 
-	return ProfessionalMessage("HEALTH CHECK", content.String())
+	return ProfessionalMessage(i18n.Pick(lang, "PEMERIKSAAN KESEHATAN", "HEALTH CHECK"), content.String())
 }
 
 func (s *BotService) StartResourceMonitor() {
@@ -261,7 +262,7 @@ func (s *BotService) checkResourceAlerts() {
 	if s.Notifications == nil {
 		return
 	}
-	stats := s.GetSystemStats()
-	s.Notifications.AlertDiskUsage(stats.DiskUsage, s.Config.DownloadDir)
-	s.Notifications.AlertMemoryUsage(stats.MemoryUsage)
+	stats, lang := s.GetSystemStats(), s.GetUserLanguage(s.Config.OwnerID)
+	s.Notifications.AlertDiskUsage(lang, stats.DiskUsage, s.Config.DownloadDir)
+	s.Notifications.AlertMemoryUsage(lang, stats.MemoryUsage)
 }

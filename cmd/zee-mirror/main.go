@@ -21,8 +21,8 @@ import (
 	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/torrent"
 
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 	"github.com/getsentry/sentry-go"
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/joho/godotenv"
 
 	_ "github.com/golang-migrate/migrate/v4/source/file"
@@ -88,7 +88,8 @@ func main() {
 
 	r := router.NewRouter(botSvc)
 	setupRoutes(r)
-	registerBotMenu(bot, r)
+	botSvc.OnLanguageChange = func(userID int64, lang string) { registerBotMenu(bot, r, lang, userID) }
+	go registerMenus(botSvc, r)
 
 	r.RegisterMagnetHandler(func(s *service.BotService, m *tgbotapi.Message) {
 		text := m.Text

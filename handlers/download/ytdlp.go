@@ -16,7 +16,7 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 	"github.com/google/uuid"
 )
 
@@ -37,8 +37,9 @@ func defaultQuality(s *service.BotService, quality string) string {
 }
 
 func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.Reply(message, service.GetErrorMessage("QUOTA EXCEEDED", utils.EscapeMarkdownV2(err.Error())))
+		s.Reply(message, service.GetErrorMessage(i18n.Pick(lang, "BATAS HARIAN HABIS", "QUOTA EXCEEDED"), utils.EscapeMarkdownV2(i18n.Error(lang, err.Error()))))
 		return
 	}
 
@@ -52,12 +53,12 @@ func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, 
 	}
 	dests, ok := destsFrom(args)
 	if !ok {
-		s.Reply(message, invalidDestMessage)
+		s.Reply(message, invalidDestMessage(lang))
 		return
 	}
 
 	if unzip {
-		s.Reply(message, "⚠️ `\\-uz` tidak berlaku untuk video, jadi diabaikan\\.")
+		s.Reply(message, i18n.Pick(lang, "⚠️ `\\-uz` tidak berlaku untuk video, jadi diabaikan\\.", "⚠️ `\\-uz` does not apply to videos, so it is ignored\\."))
 	}
 
 	request := service.NewTask{
@@ -77,7 +78,7 @@ func handleYTDLP(s *service.BotService, message *tgbotapi.Message, args string, 
 	request.Quality = defaultQuality(s, quality)
 	task, err := s.TaskManager.CreateTask(request)
 	if err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 		return
 	}
 	s.UpdateSharedDashboard(message.Chat.ID, true)
@@ -115,7 +116,7 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, requ
 	resMap, err := s.TaskManager.YTDLPEngine.GetFormats(ctx, request.URL)
 	if err != nil {
 		slog.Error("YTDLP analysis failed", "error", err)
-		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(err.Error())))
+		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(i18n.Error(lang, err.Error()))))
 		s.AutoDeleteMessage(statusMsg.Chat.ID, statusMsg.MessageID, 20*time.Second)
 		return
 	}
@@ -123,7 +124,7 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, requ
 	sortedHeights := getSortedHeights(resMap)
 
 	sessionID := createYTDLPSession(s, request)
-	keyboard := buildYTDLPKeyboard(sortedHeights, resMap, sessionID)
+	keyboard := buildYTDLPKeyboard(lang, sortedHeights, resMap, sessionID)
 
 	text := i18n.T(lang, "ytdlp_select_quality")
 	if len(sortedHeights) == 0 {
@@ -155,7 +156,7 @@ func createYTDLPSession(s *service.BotService, request service.NewTask) string {
 	return sessionID
 }
 
-func buildYTDLPKeyboard(heights []int, resMap map[int]downloader.FormatInfo, sessionID string) tgbotapi.InlineKeyboardMarkup {
+func buildYTDLPKeyboard(lang string, heights []int, resMap map[int]downloader.FormatInfo, sessionID string) tgbotapi.InlineKeyboardMarkup {
 	var btns []tgbotapi.InlineKeyboardButton
 	for _, h := range heights {
 		label := fmt.Sprintf("%dp", h)
@@ -174,14 +175,15 @@ func buildYTDLPKeyboard(heights []int, resMap map[int]downloader.FormatInfo, ses
 		rows = append(rows, btns[i:min(i+2, len(btns))])
 	}
 	rows = append(rows, tgbotapi.NewInlineKeyboardRow(
-		tgbotapi.NewInlineKeyboardButtonData("Terbaik", "ytdlp_q:best:"+sessionID),
-		tgbotapi.NewInlineKeyboardButtonData("Audio saja", "ytdlp_q:audio:"+sessionID)))
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Terbaik", "Best"), "ytdlp_q:best:"+sessionID),
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Audio saja", "Audio only"), "ytdlp_q:audio:"+sessionID)))
 	return tgbotapi.NewInlineKeyboardMarkup(rows...)
 }
 
 func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	if len(parts) < 3 {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Sesi kadaluarsa"))
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, i18n.Pick(lang, "❌ Sesi kedaluwarsa", "❌ This session has expired")))
 		return
 	}
 
@@ -200,11 +202,11 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	s.TaskManager.Mu.Unlock()
 
 	if !exists {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Sesi tidak ditemukan"))
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, i18n.Pick(lang, "❌ Sesi tidak ditemukan", "❌ Session not found")))
 		return
 	}
 
-	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "✅ Memulai download..."))
+	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, i18n.Pick(lang, "✅ Memulai download...", "✅ Starting the download...")))
 
 	s.TaskManager.Mu.Lock()
 	s.TaskManager.LastStatusMsg[callback.Message.Chat.ID] = callback.Message.MessageID
@@ -216,7 +218,7 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	request.MessageID = callback.Message.MessageID
 	task, err := s.TaskManager.CreateTask(request)
 	if err != nil {
-		s.HandleCreateTaskError(callback.Message.Chat.ID, callback.Message.MessageID, err)
+		s.HandleCreateTaskError(callback.Message.Chat.ID, callback.Message.MessageID, callback.From.ID, err)
 		return
 	}
 	s.UpdateSharedDashboard(callback.Message.Chat.ID, false)
@@ -237,22 +239,22 @@ func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, reque
 	metadata, err := s.TaskManager.YTDLPEngine.GetPlaylistMetadata(ctx, request.URL)
 	if err != nil {
 		slog.Error("Playlist analysis failed", "error", err)
-		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(err.Error())))
+		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.T(lang, "ytdlp_analysis_failed", utils.EscapeMarkdownV2(i18n.Error(lang, err.Error()))))
 		return
 	}
 
 	found := len(metadata.Entries)
 	if found == 0 {
-		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, "❌ *Error*\n\nPlaylist kosong atau tidak ditemukan video\\.")
+		s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, i18n.Pick(lang, "❌ *Error*\n\nPlaylist kosong atau tidak ditemukan video\\.", "❌ *Error*\n\nThe playlist is empty or has no videos\\."))
 		return
 	}
 
-	text := fmt.Sprintf("✅ *Playlist Diterima*\n\n🏷️ *Judul:* %s\n📦 *Jumlah Item:* %d", utils.EscapeMarkdownV2(metadata.Title), found)
+	text := fmt.Sprintf(i18n.Pick(lang, "✅ *Playlist Diterima*\n\n🏷️ *Judul:* %s\n📦 *Jumlah Item:* %d", "✅ *Playlist Received*\n\n🏷️ *Title:* %s\n📦 *Items:* %d"), utils.EscapeMarkdownV2(metadata.Title), found)
 	if found > maxPlaylistItems {
-		text += fmt.Sprintf("\n\nHanya %d video pertama yang diunduh\\.", maxPlaylistItems)
+		text += fmt.Sprintf(i18n.Pick(lang, "\n\nHanya %d video pertama yang diunduh\\.", "\n\nOnly the first %d videos are downloaded\\."), maxPlaylistItems)
 		metadata.Entries = metadata.Entries[:maxPlaylistItems]
 	}
-	s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, text+"\n\nSedang memproses item playlist\\.\\.\\.")
+	s.EditMessage(statusMsg.Chat.ID, statusMsg.MessageID, text+i18n.Pick(lang, "\n\nSedang memproses item playlist\\.\\.\\.", "\n\nProcessing the playlist items\\.\\.\\."))
 
 	queuePlaylist(s, metadata, request)
 }
@@ -263,7 +265,7 @@ func queuePlaylist(s *service.BotService, metadata *downloader.PlaylistMetadata,
 	parent.FileName = metadata.Title
 	parentTask, err := s.TaskManager.CreatePlaylistParentTask(parent, total)
 	if err != nil {
-		s.HandleCreateTaskError(request.ChatID, request.MessageID, err)
+		s.HandleCreateTaskError(request.ChatID, request.MessageID, request.UserID, err)
 		return
 	}
 
@@ -287,7 +289,7 @@ func queuePlaylist(s *service.BotService, metadata *downloader.PlaylistMetadata,
 			// The playlist was cancelled or the daily limit is reached, so the remaining videos would fail too.
 			s.TaskManager.SetPlaylistTotal(parentTask, i)
 			if !errors.Is(err, domain.ErrTaskCancelled) {
-				s.HandleCreateTaskError(request.ChatID, request.MessageID, err)
+				s.HandleCreateTaskError(request.ChatID, request.MessageID, request.UserID, err)
 			}
 			return
 		}

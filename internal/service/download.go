@@ -12,7 +12,7 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileID, fileName string, fileSize int64, taskType TaskType, zip, unzip bool, password, quality string, dests ...string) {
@@ -33,7 +33,7 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 			ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
 		})
 		if err != nil {
-			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 			return
 		}
 		s.HandleAutoDelete(task)
@@ -44,10 +44,10 @@ func (s *BotService) HandleTelegramFileDownload(message *tgbotapi.Message, fileI
 
 	path, err := s.DownloadTelegramFile(fileID, fileName)
 	if err != nil {
+		lang := s.GetUserLanguage(message.From.ID)
 		errText := utils.RedactToken(err.Error())
 		slog.Error("Failed to get file from Telegram", "error", errText, "fileID", fileID)
-		lang := s.GetUserLanguage(message.From.ID)
-		msgText := fmt.Sprintf("❌ *Error:* %s", utils.EscapeMarkdownV2(errText))
+		msgText := fmt.Sprintf("❌ *Error:* %s", utils.EscapeMarkdownV2(i18n.Error(lang, errText)))
 
 		if strings.Contains(errText, "file is too big") {
 			msgText += i18n.T(lang, "telegram_file_limit")
@@ -137,7 +137,7 @@ func (s *BotService) HandleLocalFileDownload(task *Task, sourcePath, outputDir s
 		if size != lastSize {
 			lastSize, lastGrowth = size, time.Now()
 		} else if time.Since(lastGrowth) > localFileStall {
-			fail("Local file stopped growing at %s of %s", utils.FormatBytes(size), utils.FormatBytes(expectedSize))
+			fail("Local file stopped growing at %s/%s", utils.FormatBytes(size), utils.FormatBytes(expectedSize))
 			return
 		}
 		task.Update(func() {
@@ -175,6 +175,7 @@ const maxCookiesFile = 1 << 20
 
 // SaveCookies installs a cookies.txt that an admin sent to the bot.
 func (s *BotService) SaveCookies(message *tgbotapi.Message) {
+	lang := s.GetUserLanguage(message.From.ID)
 	// The file can sign in to websites as the sender, so it should not stay in the chat.
 	defer func() { _, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, message.MessageID)) }()
 
@@ -185,10 +186,10 @@ func (s *BotService) SaveCookies(message *tgbotapi.Message) {
 	}
 	if err != nil {
 		slog.Error("Failed to save cookies.txt", "error", utils.RedactToken(err.Error()))
-		s.Reply(message, GetErrorMessage("COOKIES", utils.EscapeMarkdownV2(utils.RedactToken(err.Error()))))
+		s.Reply(message, GetErrorMessage("COOKIES", utils.EscapeMarkdownV2(i18n.Error(lang, utils.RedactToken(err.Error())))))
 		return
 	}
-	s.Reply(message, GetSuccessMessage("COOKIES", "File cookies\\.txt disimpan dan dipakai untuk unduhan berikutnya\\."))
+	s.Reply(message, GetSuccessMessage("COOKIES", i18n.Pick(lang, "File cookies\\.txt disimpan dan dipakai untuk unduhan berikutnya\\.", "cookies\\.txt was saved and is used for the next downloads\\.")))
 }
 
 func installCookies(src, dst string) error {

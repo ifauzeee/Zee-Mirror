@@ -11,7 +11,7 @@ import (
 	"zee-mirror/internal/downloader"
 	"zee-mirror/pkg/utils"
 
-	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/shirou/gopsutil/v4/disk"
 )
 
 // minFreeSpace stays free, because a full disk also breaks the database.
@@ -36,7 +36,7 @@ func (s *BotService) checkDiskSpace(need int64) error {
 	stats := s.diskStats()
 	free := int64(min(stats.Free, 1<<62)) // #nosec G115 -- limited to what fits
 	if stats.Total > 0 && free < need+minFreeSpace {
-		return fmt.Errorf("%w: need %s and %s must stay free, but only %s is left", errDiskFull,
+		return fmt.Errorf("%w: %s needed, %s kept free, %s left on the disk", errDiskFull,
 			utils.FormatBytes(need), utils.FormatBytes(minFreeSpace), utils.FormatBytes(free))
 	}
 	return nil

@@ -15,8 +15,8 @@ import (
 	"zee-mirror/internal/downloader"
 	"zee-mirror/internal/uploader"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
-	"github.com/shirou/gopsutil/v3/disk"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,7 +78,7 @@ func TestBatch_ZipsAndUploadsWithoutShowingThePassword(t *testing.T) {
 	require.Equal(t, 1, batch.Completed)
 	require.Contains(t, zipArgs, "-mem=AES256")
 	require.NotContains(t, zipArgs, "secret")
-	require.Contains(t, batch.Error, "upload gagal", "there is no rclone here, and the batch must not claim success")
+	require.Contains(t, batch.Error, "upload failed", "there is no rclone here, and the batch must not claim success")
 	require.Equal(t, StatusFailed, batch.Status)
 }
 

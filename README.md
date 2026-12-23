@@ -92,7 +92,7 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 | 📢 | **Channel Logging** | Forward activity logs and alerts to dedicated Telegram channels |
 | 🔍 | **Torrent Search** | Search for torrents by keyword directly from Telegram |
 | 🌐 | **Speed Test** | Built-in network speed testing via `/speed` command |
-| 🌍 | **Internationalization** | User-selectable interface language (i18n support) |
+| 🌍 | **Internationalization** | Bot and dashboard in Indonesian or English |
 | 📁 | **Smart Organization** | Auto-organize files into categories (Movies, Music, etc.) |
 | 🌐 | **Web Dashboard** | Lightweight single-page view: live tasks, system stats, cancel and add mirror task |
 
@@ -110,11 +110,11 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 
 | Package | Purpose |
 |---------|---------|
-| [`go-telegram-bot-api/v5`](https://github.com/go-telegram-bot-api/telegram-bot-api) | Telegram Bot API client for handling messages, callbacks, and media |
+| [`OvyFlash/telegram-bot-api`](https://github.com/OvyFlash/telegram-bot-api) | Telegram Bot API client for handling messages, callbacks, and media |
 | [`gotd/td`](https://github.com/gotd/td) | Native MTProto implementation for Userbot features (private channels) |
 | [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite) | Pure Go SQLite driver — no CGO required, zero external dependencies |
 | [`golang-migrate/v4`](https://github.com/golang-migrate/migrate) | Database schema migrations with versioned SQL files |
-| [`gopsutil/v3`](https://github.com/shirou/gopsutil) | Cross-platform system metrics (CPU, RAM, Disk, Host info) |
+| [`gopsutil/v4`](https://github.com/shirou/gopsutil) | Cross-platform system metrics (CPU, RAM, Disk, Host info) |
 | [`prometheus/client_golang`](https://github.com/prometheus/client_golang) | Prometheus metrics export for Grafana integration |
 | [`gorilla/websocket`](https://github.com/gorilla/websocket) | WebSocket hub for pushing real-time updates to the dashboard |
 | [`joho/godotenv`](https://github.com/joho/godotenv) | `.env` file loading for local development |
@@ -478,7 +478,7 @@ Both services share a Docker network (`zee-network`) and a named volume (`downlo
 | `/ping` | — | Check bot responsiveness and measure round-trip latency |
 | `/speed` | — | Run a full network speed test (download + upload) |
 | `/stats` | — | Open analytics dashboard with global, daily, and per-user stats |
-| `/lang` | `/language` | Switch the bot's interface language |
+| `/lang` | `/language` | Switch the bot between Indonesian and English |
 | `/schedule <type> <HH:MM> <URL> [name]` | — | Run a task at the next `HH:MM` in the `TZ` time zone. Types: `mirror`, `zip`, `unzip`, `mp3`, `audio`, `video` |
 
 </details>
@@ -801,7 +801,7 @@ Zee-Mirror/
 │
 ├── pkg/                               # Reusable utility packages
 │   ├── chart/                         # Chart image rendering for statistics
-│   ├── i18n/                          # Translations & language detection
+│   ├── i18n/                          # Indonesian and English texts
 │   └── utils/                         # Formatting & helper functions
 │
 ├── plugins/                           # Extensible plugin system
@@ -862,7 +862,7 @@ docker compose up -d
 | `id` | `INTEGER` (PK) | Telegram User ID |
 | `username` | `TEXT` | Telegram username |
 | `role` | `TEXT` | `user` or `admin` (default: `user`) |
-| `language` | `TEXT` | Preferred interface language |
+| `language` | `TEXT` | Interface language: `id` or `en` |
 | `created_at` | `DATETIME` | Registration timestamp |
 | `max_daily_tasks` | `INTEGER` | Daily task limit (`-1` = unlimited) |
 | `max_daily_bandwidth` | `INTEGER` | Daily bandwidth limit in bytes |

@@ -23,7 +23,7 @@ func TestGetFileIcon(t *testing.T) {
 }
 
 func TestFormatDriveFileList(t *testing.T) {
-	empty := formatDriveFileList("/root", nil, 0)
+	empty := formatDriveFileList("id", "/root", nil, 0)
 	if !strings.Contains(empty, "kosong") {
 		t.Error("empty folder should report kosong")
 	}
@@ -32,8 +32,8 @@ func TestFormatDriveFileList(t *testing.T) {
 		{Name: "sub", IsDir: true},
 		{Name: "movie.mkv", Size: 1024},
 	}
-	out := formatDriveFileList("/root", files, 0)
-	for _, want := range []string{"FOLDERS", "FILES", "sub", "movie.mkv", "Folders: `1`", "Files: `1`"} {
+	out := formatDriveFileList("id", "/root", files, 0)
+	for _, want := range []string{"*FOLDER*", "*FILE*", "sub", "movie.mkv", "Folder: `1`", "File: `1`"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q", want)
 		}

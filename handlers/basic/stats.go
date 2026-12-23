@@ -10,9 +10,10 @@ import (
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/chart"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const (
@@ -23,6 +24,7 @@ type UserStats = domain.UserStats
 type DailyStats = domain.DailyStats
 
 func HandleStats(s *service.BotService, message *tgbotapi.Message) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if !s.IsAuthorized(message.From.ID) {
 		return
 	}
@@ -30,7 +32,7 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 	ctx := context.Background()
 	stats, err := s.DB.GetBotStats(ctx)
 	if err != nil {
-		s.Reply(message, "❌ *Gagal mengambil statistik*")
+		s.Reply(message, i18n.Pick(lang, "❌ *Gagal mengambil statistik*", "❌ *Could not load the statistics*"))
 		return
 	}
 
@@ -41,9 +43,9 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 
 	slog.Info("Generating stats", "userID", message.From.ID)
 
-	text := FormatStatsMessage(stats, userStats, dailyStats, userDailyStats)
+	text := FormatStatsMessage(lang, stats, userStats, dailyStats, userDailyStats)
 
-	keyboard := GetStatsKeyboard()
+	keyboard := GetStatsKeyboard(lang)
 
 	chartBytes, err := chart.GenerateWeeklyStatsChart(weeklyStats)
 	if err == nil && len(chartBytes) > 0 {
@@ -73,7 +75,7 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 		if err != nil {
 			slog.Error("Error sending stats message", "error", err, "userID", message.From.ID)
 			msg.ParseMode = ""
-			msg.Text = "❌ *Gagal memformat statistik (Markdown Error)*\n\nFallback: Manual Stats\nTotal Tasks: " + fmt.Sprint(getIntValue(stats, "total_tasks"))
+			msg.Text = i18n.Pick(lang, "❌ Gagal menampilkan statistik\n\nTotal task: ", "❌ Could not show the statistics\n\nTotal tasks: ") + fmt.Sprint(getIntValue(stats, "total_tasks"))
 			_, _ = s.Send(msg)
 		} else {
 			s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
@@ -81,28 +83,28 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 	}
 }
 
-func GetStatsKeyboard() tgbotapi.InlineKeyboardMarkup {
+func GetStatsKeyboard(lang string) tgbotapi.InlineKeyboardMarkup {
 	btn := tgbotapi.NewInlineKeyboardButtonData
 	return tgbotapi.NewInlineKeyboardMarkup(
-		tgbotapi.NewInlineKeyboardRow(btn("Statistik Saya", "stats:my"), btn("Hari Ini", "stats:today")),
-		tgbotapi.NewInlineKeyboardRow(btn("Mingguan", "stats:weekly"), btn("Bulanan", "stats:monthly")),
-		tgbotapi.NewInlineKeyboardRow(btn("Refresh", "stats:"+CmdRefresh), btn("Tutup", "stats:"+CmdClose)),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "Statistik Saya", "My Statistics"), "stats:my"), btn(i18n.Pick(lang, "Hari Ini", "Today"), "stats:today")),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "Mingguan", "Weekly"), "stats:weekly"), btn(i18n.Pick(lang, "Bulanan", "Monthly"), "stats:monthly")),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "Perbarui", "Refresh"), "stats:"+CmdRefresh), btn(i18n.Pick(lang, "Tutup", "Close"), "stats:"+CmdClose)),
 	)
 }
 
 // statsKeyboardFor adds a way back to the menu. It is left out below a chart: the menu is a text message.
-func statsKeyboardFor(message *tgbotapi.Message) tgbotapi.InlineKeyboardMarkup {
-	kb := GetStatsKeyboard()
+func statsKeyboardFor(lang string, message *tgbotapi.Message) tgbotapi.InlineKeyboardMarkup {
+	kb := GetStatsKeyboard(lang)
 	if message.Photo == nil {
 		kb.InlineKeyboard = append(kb.InlineKeyboard, tgbotapi.NewInlineKeyboardRow(menuButton))
 	}
 	return kb
 }
 
-func FormatStatsMessage(stats map[string]interface{}, userStats *UserStats, dailyStats *DailyStats, userDailyStats *DailyStats) string {
+func FormatStatsMessage(lang string, stats map[string]interface{}, userStats *UserStats, dailyStats *DailyStats, userDailyStats *DailyStats) string {
 	var text strings.Builder
 
-	text.WriteString("📊 *STATISTIK DASHBOARD*\n")
+	text.WriteString(i18n.Pick(lang, "📊 *STATISTIK BOT*\n", "📊 *BOT STATISTICS*\n"))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	totalTasks := getIntValue(stats, "total_tasks")
@@ -110,32 +112,32 @@ func FormatStatsMessage(stats map[string]interface{}, userStats *UserStats, dail
 	failedTasks := getIntValue(stats, "failed_tasks")
 	totalBandwidth := getInt64Value(stats, "total_bandwidth")
 
-	text.WriteString("🌐 *GLOBAL STATS*\n")
-	fmt.Fprintf(&text, "📥 Total Tasks: `%d`\n", totalTasks)
-	fmt.Fprintf(&text, "✅ Completed: `%d`\n", completedTasks)
-	fmt.Fprintf(&text, "❌ Failed: `%d`\n", failedTasks)
-	fmt.Fprintf(&text, "📊 Success Rate: `%.1f%%`\n", calculateSuccessRate(completedTasks, totalTasks))
+	text.WriteString(i18n.Pick(lang, "🌐 *SEMUA PENGGUNA*\n", "🌐 *ALL USERS*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total task: `%d`\n", "📥 Total tasks: `%d`\n"), totalTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), completedTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "❌ Gagal: `%d`\n", "❌ Failed: `%d`\n"), failedTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "📊 Tingkat keberhasilan: `%.1f%%`\n", "📊 Success rate: `%.1f%%`\n"), calculateSuccessRate(completedTasks, totalTasks))
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(totalBandwidth)))
 
 	if dailyStats != nil {
-		text.WriteString("📅 *HARI INI \\(GLOBAL\\)*\n")
-		fmt.Fprintf(&text, "📥 Tasks: `%d`\n", dailyStats.TotalTasks)
-		fmt.Fprintf(&text, "✅ Completed: `%d`\n", dailyStats.CompletedTasks)
+		text.WriteString(i18n.Pick(lang, "📅 *HARI INI \\(SEMUA\\)*\n", "📅 *TODAY \\(ALL USERS\\)*\n"))
+		fmt.Fprintf(&text, i18n.Pick(lang, "📥 Task: `%d`\n", "📥 Tasks: `%d`\n"), dailyStats.TotalTasks)
+		fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), dailyStats.CompletedTasks)
 		fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(dailyStats.TotalBandwidth)))
 	}
 
 	if userDailyStats != nil && userDailyStats.TotalTasks > 0 {
-		text.WriteString("👤 *MY TODAY*\n")
-		fmt.Fprintf(&text, "📥 Tasks: `%d`\n", userDailyStats.TotalTasks)
+		text.WriteString(i18n.Pick(lang, "👤 *SAYA HARI INI*\n", "👤 *MY TODAY*\n"))
+		fmt.Fprintf(&text, i18n.Pick(lang, "📥 Task: `%d`\n", "📥 Tasks: `%d`\n"), userDailyStats.TotalTasks)
 		fmt.Fprintf(&text, "📊 Bandwidth: `%s`\n\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(userDailyStats.TotalBandwidth)))
 	}
 
 	if userStats != nil {
-		text.WriteString("👤 *MY ALL\\-TIME STATS*\n")
-		fmt.Fprintf(&text, "📥 Total Tasks: `%d`\n", userStats.TotalDownloads)
+		text.WriteString(i18n.Pick(lang, "👤 *SAYA SEJAK AWAL*\n", "👤 *MY TOTAL*\n"))
+		fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total task: `%d`\n", "📥 Total tasks: `%d`\n"), userStats.TotalDownloads)
 		fmt.Fprintf(&text, "📊 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(userStats.TotalBandwidth)))
 		if !userStats.LastActive.IsZero() {
-			fmt.Fprintf(&text, "🕐 Active: `%s`\n", utils.EscapeMarkdownV2Code(userStats.LastActive.Format("15:04")))
+			fmt.Fprintf(&text, i18n.Pick(lang, "🕐 Terakhir aktif: `%s`\n", "🕐 Last active: `%s`\n"), utils.EscapeMarkdownV2Code(userStats.LastActive.Format("15:04")))
 		}
 	}
 
@@ -143,56 +145,56 @@ func FormatStatsMessage(stats map[string]interface{}, userStats *UserStats, dail
 	return text.String()
 }
 
-func formatUserStatsDetailed(stats *UserStats) string {
+func formatUserStatsDetailed(lang string, stats *UserStats) string {
 	if stats == nil {
-		return "📭 *Belum ada statistik untuk Anda*"
+		return i18n.Pick(lang, "📭 *Belum ada statistik untuk Anda*", "📭 *You have no statistics yet*")
 	}
 
 	var text strings.Builder
-	text.WriteString("👤 *USER STATISTICS*\n")
+	text.WriteString(i18n.Pick(lang, "👤 *STATISTIK PENGGUNA*\n", "👤 *USER STATISTICS*\n"))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
-	text.WriteString("🆔 *USER INFO*\n")
-	fmt.Fprintf(&text, "👤 Name: @%s\n", utils.EscapeMarkdownV2(stats.Username))
+	text.WriteString(i18n.Pick(lang, "🆔 *DATA PENGGUNA*\n", "🆔 *USER INFO*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "👤 Nama: @%s\n", "👤 Name: @%s\n"), utils.EscapeMarkdownV2(stats.Username))
 	fmt.Fprintf(&text, "🆔 ID: `%d`\n", stats.UserID)
 	if !stats.LastActive.IsZero() {
-		fmt.Fprintf(&text, "🕐 Last Active: `%s`\n", utils.EscapeMarkdownV2Code(stats.LastActive.Format("02 Jan 15:04")))
+		fmt.Fprintf(&text, i18n.Pick(lang, "🕐 Terakhir aktif: `%s`\n", "🕐 Last active: `%s`\n"), utils.EscapeMarkdownV2Code(stats.LastActive.Format("02 Jan 15:04")))
 	}
 	text.WriteString("\n")
 
-	text.WriteString("📊 *ACTIVITY*\n")
-	fmt.Fprintf(&text, "📥 Total Tasks: `%d`\n", stats.TotalDownloads)
-	fmt.Fprintf(&text, "✅ Success: `%d`\n", stats.SuccessfulTasks)
-	fmt.Fprintf(&text, "❌ Failed: `%d`\n", stats.FailedTasks)
+	text.WriteString(i18n.Pick(lang, "📊 *AKTIVITAS*\n", "📊 *ACTIVITY*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total task: `%d`\n", "📥 Total tasks: `%d`\n"), stats.TotalDownloads)
+	fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), stats.SuccessfulTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "❌ Gagal: `%d`\n", "❌ Failed: `%d`\n"), stats.FailedTasks)
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(stats.TotalBandwidth)))
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")
 	return text.String()
 }
 
-func formatDailyStatsDetailed(stats *DailyStats, title string, userStats *DailyStats) string {
+func formatDailyStatsDetailed(lang string, stats *DailyStats, title string, userStats *DailyStats) string {
 	if stats == nil {
-		return "📭 *Belum ada statistik*"
+		return i18n.Pick(lang, "📭 *Belum ada statistik*", "📭 *No statistics yet*")
 	}
 
 	var text strings.Builder
-	fmt.Fprintf(&text, "📅 *STATISTIK %s*\n", strings.ToUpper(utils.EscapeMarkdownV2(title)))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📅 *STATISTIK %s*\n", "📅 *STATISTICS: %s*\n"), strings.ToUpper(utils.EscapeMarkdownV2(title)))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	fmt.Fprintf(&text, "📆 *%s*\n\n", stats.Date.Format("02 Jan 2006"))
 
-	text.WriteString("🌐 *GLOBAL ACTIVITY*\n")
-	fmt.Fprintf(&text, "📥 Total Tasks: `%d`\n", stats.TotalTasks)
-	fmt.Fprintf(&text, "✅ Completed: `%d`\n", stats.CompletedTasks)
-	fmt.Fprintf(&text, "❌ Failed: `%d`\n", stats.FailedTasks)
-	fmt.Fprintf(&text, "📊 Success Rate: `%.1f%%`\n", calculateSuccessRate(stats.CompletedTasks, stats.TotalTasks))
+	text.WriteString(i18n.Pick(lang, "🌐 *SEMUA PENGGUNA*\n", "🌐 *ALL USERS*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total task: `%d`\n", "📥 Total tasks: `%d`\n"), stats.TotalTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), stats.CompletedTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "❌ Gagal: `%d`\n", "❌ Failed: `%d`\n"), stats.FailedTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "📊 Tingkat keberhasilan: `%.1f%%`\n", "📊 Success rate: `%.1f%%`\n"), calculateSuccessRate(stats.CompletedTasks, stats.TotalTasks))
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(stats.TotalBandwidth)))
 
 	if userStats != nil {
-		text.WriteString("\n👤 *YOUR ACTIVITY TODAY*\n")
-		fmt.Fprintf(&text, "📥 Total Tasks: `%d`\n", userStats.TotalTasks)
-		fmt.Fprintf(&text, "✅ Success: `%d`\n", userStats.CompletedTasks)
-		fmt.Fprintf(&text, "❌ Failed: `%d`\n", userStats.FailedTasks)
+		text.WriteString(i18n.Pick(lang, "\n👤 *AKTIVITAS ANDA HARI INI*\n", "\n👤 *YOUR ACTIVITY TODAY*\n"))
+		fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total task: `%d`\n", "📥 Total tasks: `%d`\n"), userStats.TotalTasks)
+		fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), userStats.CompletedTasks)
+		fmt.Fprintf(&text, i18n.Pick(lang, "❌ Gagal: `%d`\n", "❌ Failed: `%d`\n"), userStats.FailedTasks)
 		fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(userStats.TotalBandwidth)))
 	}
 
@@ -200,9 +202,9 @@ func formatDailyStatsDetailed(stats *DailyStats, title string, userStats *DailyS
 	return text.String()
 }
 
-func formatWeeklyStats(stats []DailyStats) string {
+func formatWeeklyStats(lang string, stats []DailyStats) string {
 	var text strings.Builder
-	text.WriteString("📈 *STATISTIK MINGGUAN*\n")
+	text.WriteString(i18n.Pick(lang, "📈 *STATISTIK MINGGUAN*\n", "📈 *WEEKLY STATISTICS*\n"))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	totalTasks := 0
@@ -211,7 +213,7 @@ func formatWeeklyStats(stats []DailyStats) string {
 
 	var totalBandwidth int64
 
-	text.WriteString("🗓️ *LAST 7 DAYS*\n")
+	text.WriteString(i18n.Pick(lang, "🗓️ *7 HARI TERAKHIR*\n", "🗓️ *LAST 7 DAYS*\n"))
 
 	for _, day := range stats {
 		totalTasks += day.TotalTasks
@@ -224,24 +226,24 @@ func formatWeeklyStats(stats []DailyStats) string {
 			icon = "▪️"
 		}
 
-		fmt.Fprintf(&text, "%s `%s` : %d tasks\n",
+		fmt.Fprintf(&text, i18n.Pick(lang, "%s `%s` : %d task\n", "%s `%s` : %d tasks\n"),
 			icon,
 			day.Date.Format("02/01"),
 			day.TotalTasks)
 	}
 
-	text.WriteString("\n📊 *SUMMARY*\n")
-	fmt.Fprintf(&text, "📥 Total: `%d` tasks\n", totalTasks)
-	fmt.Fprintf(&text, "✅ Completed: `%d`\n", totalCompleted)
+	text.WriteString(i18n.Pick(lang, "\n📊 *RINGKASAN*\n", "\n📊 *SUMMARY*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total: `%d` task\n", "📥 Total: `%d` tasks\n"), totalTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), totalCompleted)
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(totalBandwidth)))
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")
 	return text.String()
 }
 
-func formatMonthlyStats(stats []DailyStats) string {
+func formatMonthlyStats(lang string, stats []DailyStats) string {
 	var text strings.Builder
-	text.WriteString("📉 *STATISTIK BULANAN*\n")
+	text.WriteString(i18n.Pick(lang, "📉 *STATISTIK BULANAN*\n", "📉 *MONTHLY STATISTICS*\n"))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
 
 	totalTasks := 0
@@ -275,19 +277,19 @@ func formatMonthlyStats(stats []DailyStats) string {
 		weekStats[week] = ws
 	}
 
-	text.WriteString("📅 *WEEKLY BREAK*\n")
+	text.WriteString(i18n.Pick(lang, "📅 *PER MINGGU*\n", "📅 *PER WEEK*\n"))
 
 	for _, week := range weeks {
 		ws := weekStats[week]
-		fmt.Fprintf(&text, "Week %d: `%d` tasks\n└ `%s`\n",
+		fmt.Fprintf(&text, i18n.Pick(lang, "Minggu %d: `%d` task\n└ `%s`\n", "Week %d: `%d` tasks\n└ `%s`\n"),
 			week,
 			ws.tasks,
 			utils.EscapeMarkdownV2Code(utils.FormatBytes(ws.bandwidth)))
 	}
 
-	text.WriteString("\n📊 *SUMMARY*\n")
-	fmt.Fprintf(&text, "📥 Total: `%d` tasks\n", totalTasks)
-	fmt.Fprintf(&text, "✅ Completed: `%d`\n", totalCompleted)
+	text.WriteString(i18n.Pick(lang, "\n📊 *RINGKASAN*\n", "\n📊 *SUMMARY*\n"))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📥 Total: `%d` task\n", "📥 Total: `%d` tasks\n"), totalTasks)
+	fmt.Fprintf(&text, i18n.Pick(lang, "✅ Selesai: `%d`\n", "✅ Completed: `%d`\n"), totalCompleted)
 	fmt.Fprintf(&text, "📈 Bandwidth: `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(totalBandwidth)))
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")
@@ -295,6 +297,7 @@ func formatMonthlyStats(stats []DailyStats) string {
 }
 
 func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	if len(parts) < 2 {
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
@@ -308,34 +311,34 @@ func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 	case "my":
 		userStats, err := s.DB.GetUserStats(ctx, callback.From.ID)
 		if err != nil {
-			text = "❌ *Gagal mengambil statistik Anda*"
+			text = i18n.Pick(lang, "❌ *Gagal mengambil statistik Anda*", "❌ *Could not load your statistics*")
 		} else {
-			text = formatUserStatsDetailed(userStats)
+			text = formatUserStatsDetailed(lang, userStats)
 		}
 
 	case "today":
 		dailyStats, err := s.DB.GetTodayStats(ctx)
 		userDailyStats, _ := s.DB.GetUserTodayStats(ctx, callback.From.ID)
 		if err != nil {
-			text = "❌ *Gagal mengambil statistik hari ini*"
+			text = i18n.Pick(lang, "❌ *Gagal mengambil statistik hari ini*", "❌ *Could not load today's statistics*")
 		} else {
-			text = formatDailyStatsDetailed(dailyStats, "Hari Ini", userDailyStats)
+			text = formatDailyStatsDetailed(lang, dailyStats, i18n.Pick(lang, "Hari Ini", "Today"), userDailyStats)
 		}
 
 	case "weekly":
 		weeklyStats, err := s.DB.GetWeeklyStats(ctx)
 		if err != nil {
-			text = "❌ *Gagal mengambil statistik mingguan*"
+			text = i18n.Pick(lang, "❌ *Gagal mengambil statistik mingguan*", "❌ *Could not load the weekly statistics*")
 		} else {
-			text = formatWeeklyStats(weeklyStats)
+			text = formatWeeklyStats(lang, weeklyStats)
 		}
 
 	case "monthly":
 		monthlyStats, err := s.DB.GetMonthlyStats(ctx)
 		if err != nil {
-			text = "❌ *Gagal mengambil statistik bulanan*"
+			text = i18n.Pick(lang, "❌ *Gagal mengambil statistik bulanan*", "❌ *Could not load the monthly statistics*")
 		} else {
-			text = formatMonthlyStats(monthlyStats)
+			text = formatMonthlyStats(lang, monthlyStats)
 		}
 
 	case CmdRefresh:
@@ -343,18 +346,18 @@ func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 		userStats, _ := s.DB.GetUserStats(ctx, callback.From.ID)
 		dailyStats, _ := s.DB.GetTodayStats(ctx)
 		userDailyStats, _ := s.DB.GetUserTodayStats(ctx, callback.From.ID)
-		text = FormatStatsMessage(stats, userStats, dailyStats, userDailyStats)
+		text = FormatStatsMessage(lang, stats, userStats, dailyStats, userDailyStats)
 
 	case CmdClose:
 		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
 		_, _ = s.Bot.Request(deleteMsg)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, i18n.Pick(lang, "Ditutup", "Closed")))
 		return
 	}
 
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 	if text != "" {
-		kb := statsKeyboardFor(callback.Message)
+		kb := statsKeyboardFor(lang, callback.Message)
 		if callback.Message.Photo != nil {
 			editMsg := tgbotapi.NewEditMessageCaption(callback.Message.Chat.ID, callback.Message.MessageID, text)
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2

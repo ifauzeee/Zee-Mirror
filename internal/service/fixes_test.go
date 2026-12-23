@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/stretchr/testify/require"
 
@@ -46,7 +46,7 @@ func newFakeTelegram(t *testing.T) (*tgbotapi.BotAPI, *[]string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	bot, err := tgbotapi.NewBotAPIWithClient("1:x", srv.URL+"/bot%s/%s", srv.Client())
+	bot, err := tgbotapi.NewBotAPIWithOptions("1:x", tgbotapi.WithAPIEndpoint(srv.URL+"/bot%s/%s"), tgbotapi.WithHTTPClient(srv.Client()))
 	require.NoError(t, err)
 	return bot, &sent
 }

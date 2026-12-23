@@ -15,9 +15,10 @@ import (
 	"time"
 
 	"zee-mirror/internal/domain"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const (
@@ -44,6 +45,7 @@ type VikingErrorResponse struct {
 }
 
 func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	var fileName string
 
@@ -54,7 +56,7 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 	if message.ReplyToMessage != nil {
 		fileID, _, _ := s.ExtractFileFromReply(message.ReplyToMessage)
 		if fileID != "" {
-			s.Reply(message, "❌ *Error*\n\nReply file untuk Viking belum disupport saat ini (hanya URL).")
+			s.Reply(message, i18n.Pick(lang, "❌ *Error*\n\nUpload ke Viking dari file yang di\\-reply belum didukung, gunakan URL\\.", "❌ *Error*\n\nViking cannot upload a file you reply to yet, please give a URL\\."))
 			return
 		}
 	}
@@ -74,7 +76,7 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 			ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
 		})
 		if err != nil {
-			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 			return
 		}
 		s.UpdateSharedDashboard(message.Chat.ID, true)
@@ -83,7 +85,7 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 		return
 	}
 
-	msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nBerikan URL untuk di-upload ke ViKiNG FiLE.")
+	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "❌ *Error*\n\nBerikan URL untuk di\\-upload ke ViKiNG FiLE\\.", "❌ *Error*\n\nGive the URL to upload to ViKiNG FiLE\\."))
 	msg.ParseMode = MarkdownV2
 	_, _ = s.Send(msg)
 }

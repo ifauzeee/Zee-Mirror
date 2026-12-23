@@ -5,7 +5,7 @@ import (
 	"time"
 	"zee-mirror/internal/service"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const CmdClose = "close"
