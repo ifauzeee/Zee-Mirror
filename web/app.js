@@ -51,6 +51,40 @@
     setTimeout(() => node.remove(), 3500);
   }
 
+  // LANGUAGE: the page is written in Indonesian, with the English text in data-en
+
+  const lang = localStorage.lang === 'en' ? 'en' : 'id';
+  const pick = (id, en) => lang === 'en' ? en : id;
+
+  if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    document.querySelectorAll('[data-en]').forEach(node => { node.textContent = node.dataset.en; });
+    document.querySelectorAll('[data-en-placeholder]').forEach(node => { node.placeholder = node.dataset.enPlaceholder; });
+  }
+
+  document.querySelectorAll('.lang-btn').forEach(button => {
+    button.textContent = pick('EN', 'ID');
+    button.title = pick('Switch to English', 'Ganti ke bahasa Indonesia');
+    button.setAttribute('aria-label', button.title);
+    button.onclick = () => {
+      localStorage.lang = pick('en', 'id');
+      location.reload();
+    };
+  });
+
+  const statusNames = {
+    queued: 'Menunggu',
+    fetching: 'Mengambil',
+    downloading: 'Mengunduh',
+    processing: 'Memproses',
+    zipping: 'Membuat zip',
+    extracting: 'Mengekstrak',
+    uploading: 'Mengunggah',
+    completed: 'Selesai',
+    failed: 'Gagal',
+    cancelled: 'Dibatalkan'
+  };
+
   // THEME
 
   function setTheme(theme) {
@@ -59,7 +93,8 @@
 
     const button = $('themeToggle');
     button.replaceChildren(icon(theme === 'dark' ? 'sun' : 'moon'));
-    button.title = theme === 'dark' ? 'Light mode' : 'Dark mode';
+    button.title = theme === 'dark' ? pick('Mode terang', 'Light mode') : pick('Mode gelap', 'Dark mode');
+    button.setAttribute('aria-label', button.title);
   }
 
   setTheme(localStorage.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
@@ -104,6 +139,7 @@
   async function api(path, opt = {}) {
     const headers = {
       ...opt.headers,
+      'Accept-Language': lang,
       Authorization: 'Bearer ' + store.token
     };
 
@@ -115,7 +151,7 @@
 
     if (res.status === 401) {
       logout();
-      throw new Error('Sesi berakhir. Silakan login kembali.');
+      throw new Error(pick('Sesi berakhir. Silakan login kembali.', 'Your session has ended. Please log in again.'));
     }
 
     if (!res.ok) {
@@ -144,17 +180,17 @@
         headers: { 'X-API-Key': $('key').value }
       });
 
-      if (!res.ok) throw new Error('Token salah atau akses ditolak.');
+      if (!res.ok) throw new Error(pick('Token salah atau akses ditolak.', 'Wrong token or access denied.'));
 
       const data = await res.json();
 
-      if (!data.token) throw new Error('Token tidak ditemukan dalam respons.');
+      if (!data.token) throw new Error(pick('Token tidak ditemukan dalam respons.', 'The server did not send a session.'));
 
       store.token = data.token;
       $('key').value = '';
 
       start();
-      toast('Berhasil login.', 'success');
+      toast(pick('Berhasil login.', 'Logged in.'), 'success');
 
     } catch (err) {
       $('loginError').textContent = err.message;
@@ -205,7 +241,7 @@
     };
 
     socket.onerror = () => {
-      // Reconnection ditangani melalui onclose.
+      // onclose connects again.
     };
 
     socket.onclose = e => {
@@ -213,11 +249,11 @@
 
       ws = null;
       setConnection(false);
-      if (!cards.size) showNotice('Gagal memuat', 'Mencoba menghubungkan lagi.');
+      if (!cards.size) showNotice(pick('Gagal memuat', 'Could not load'), pick('Mencoba menghubungkan lagi.', 'Trying to connect again.'));
 
       if (e.code === 1008) {
         logout();
-        toast('Sesi berakhir. Silakan login kembali.', 'error');
+        toast(pick('Sesi berakhir. Silakan login kembali.', 'Your session has ended. Please log in again.'), 'error');
         return;
       }
 
@@ -256,7 +292,7 @@
       track: el('div', 'progress-track'),
       fill: el('div', 'progress-fill'),
       speed: el('span', 'task-speed'),
-      cancel: el('button', 'cancel-btn', 'Batal')
+      cancel: el('button', 'cancel-btn', pick('Batal', 'Cancel'))
     };
 
     const top = el('div', 'task-top');
@@ -276,12 +312,12 @@
     const footer = el('div', 'task-footer');
     c.cancel.type = 'button';
     c.cancel.onclick = async () => {
-      if (!confirm(`Batalkan "${c.name.textContent}"?`)) return;
+      if (!confirm(`${pick('Batalkan', 'Cancel')} "${c.name.textContent}"?`)) return;
       c.cancel.disabled = true;
 
       try {
         await api('/api/tasks?id=' + encodeURIComponent(id), { method: 'DELETE' });
-        toast('Task dibatalkan.');
+        toast(pick('Task dibatalkan.', 'Task cancelled.'));
       } catch (err) {
         toast(err.message, 'error');
         c.cancel.disabled = false;
@@ -302,11 +338,11 @@
       ? Math.min(100, Math.max(0, done / total * 100))
       : 0;
     const status = String(t.status || 'unknown');
-    const name = t.fileName || t.url || 'Unknown file';
+    const name = t.fileName || t.url || pick('File tanpa nama', 'Unknown file');
 
     c.name.textContent = name;
     c.url.textContent = t.url || '';
-    c.badge.textContent = status;
+    c.badge.textContent = pick(statusNames[status], '') || status;
     c.badge.className = 'status ' + status.toLowerCase();
     c.size.textContent = `${fmt(done)} / ${fmt(total)}`;
     c.percent.textContent = `${percentage.toFixed(1)}%`;
@@ -314,7 +350,7 @@
     c.track.setAttribute('aria-valuenow', percentage.toFixed(0));
     c.track.setAttribute('aria-label', name);
     c.speed.textContent = `${fmt(t.speed)}/s`;
-    c.cancel.setAttribute('aria-label', 'Batalkan ' + name);
+    c.cancel.setAttribute('aria-label', pick('Batalkan ', 'Cancel ') + name);
   }
 
   // Cards stay in place between updates, so a click or keyboard focus on "Batal" is not lost.
@@ -322,7 +358,7 @@
     const list = Array.isArray(tasks) ? tasks : [];
     const box = $('tasks');
 
-    $('taskCount').textContent = `${list.length} Tasks`;
+    $('taskCount').textContent = `${list.length} ${pick('Task', 'Tasks')}`;
     $('statActive').textContent = list.length;
 
     const ids = new Set(list.map(t => t.id));
@@ -334,7 +370,7 @@
     }
 
     if (!list.length) {
-      showNotice('Belum ada aktivitas', 'Task mirror akan muncul di sini.');
+      showNotice(pick('Belum ada aktivitas', 'Nothing running'), pick('Task mirror akan muncul di sini.', 'Mirror tasks will show up here.'));
       return;
     }
     box.querySelector('.empty-state')?.remove();
@@ -378,10 +414,10 @@
 
       $('statTotal').textContent = safeNumber(s.total_tasks);
       $('statTotal').parentElement.querySelector('.stat-note').textContent =
-        `${safeNumber(s.completed_tasks)} selesai · ${safeNumber(s.failed_tasks)} gagal · ${fmt(s.total_bandwidth)}`;
+        `${safeNumber(s.completed_tasks)} ${pick('selesai', 'completed')} · ${safeNumber(s.failed_tasks)} ${pick('gagal', 'failed')} · ${fmt(s.total_bandwidth)}`;
 
     } catch (err) {
-      $('statTotal').parentElement.querySelector('.stat-note').textContent = 'Gagal memuat statistik';
+      $('statTotal').parentElement.querySelector('.stat-note').textContent = pick('Gagal memuat statistik', 'Could not load the statistics');
     }
   }
 
@@ -408,7 +444,7 @@
       });
 
       input.value = '';
-      toast('Mirror berhasil ditambahkan.');
+      toast(pick('Mirror berhasil ditambahkan.', 'Mirror added.'));
 
     } catch (err) {
       toast(err.message, 'error');
@@ -421,7 +457,7 @@
   // DATE
 
   function updateDate() {
-    $('dateLabel').textContent = new Intl.DateTimeFormat('id-ID', {
+    $('dateLabel').textContent = new Intl.DateTimeFormat(pick('id-ID', 'en-GB'), {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -442,7 +478,7 @@
     setConnection(false);
 
     cards.clear();
-    showNotice('Memuat...', 'Menunggu data dari server.');
+    showNotice(pick('Memuat...', 'Loading...'), pick('Menunggu data dari server.', 'Waiting for data from the server.'));
     loadStats();
     clearInterval(statsTimer);
     statsTimer = setInterval(loadStats, 60000);

@@ -11,7 +11,7 @@ import (
 
 	"zee-mirror/internal/domain"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 // GenerateThumbnail saves a frame of the video, at most size pixels wide and high.

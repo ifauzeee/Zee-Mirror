@@ -11,10 +11,11 @@ import (
 	"time"
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 )
 
-func handleDriveFileInfoDetailed(s *service.BotService, chatID int64, messageID int, relPath string) {
+func handleDriveFileInfoDetailed(s *service.BotService, lang string, chatID int64, messageID int, relPath string) {
 	targetPath, _ := resolveDrivePath(s, relPath)
 
 	slog.Debug("Detailed drive info request", "relPath", relPath, "targetPath", targetPath)
@@ -34,7 +35,7 @@ func handleDriveFileInfoDetailed(s *service.BotService, chatID int64, messageID 
 		link = s.RcloneUploader.CloudLink(ctx, targetPath)
 	}
 
-	s.SendOrEditMessage(chatID, messageID, buildFileInfoMessage(relPath, file), buildFileInfoKeyboard(s, relPath, link))
+	s.SendOrEditMessage(chatID, messageID, buildFileInfoMessage(lang, relPath, file), buildFileInfoKeyboard(s, lang, relPath, link))
 }
 
 func statDrive(ctx context.Context, s *service.BotService, targetPath string) (file service.DriveFile, err error) {
@@ -48,18 +49,18 @@ func statDrive(ctx context.Context, s *service.BotService, targetPath string) (f
 	return file, err
 }
 
-func buildFileInfoMessage(relPath string, file service.DriveFile) string {
+func buildFileInfoMessage(lang, relPath string, file service.DriveFile) string {
 	var text strings.Builder
-	fmt.Fprintf(&text, "%s *FILE INFORMATION*\n", getFileIcon(relPath))
+	fmt.Fprintf(&text, i18n.Pick(lang, "%s *INFO FILE*\n", "%s *FILE INFORMATION*\n"), getFileIcon(relPath))
 	text.WriteString("━━━━━━━━━━━━━━━━━━━━━━\n\n")
-	fmt.Fprintf(&text, "📄 *Name:* `%s`\n", utils.EscapeMarkdownV2Code(filepath.Base(relPath)))
+	fmt.Fprintf(&text, i18n.Pick(lang, "📄 *Nama:* `%s`\n", "📄 *Name:* `%s`\n"), utils.EscapeMarkdownV2Code(filepath.Base(relPath)))
 
 	if file.Name != "" {
-		fmt.Fprintf(&text, "📦 *Size:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(file.Size)))
-		fmt.Fprintf(&text, "🕒 *Modified:* `%s`\n", utils.EscapeMarkdownV2Code(file.ModTime))
-		fmt.Fprintf(&text, "🏷️ *MimeType:* `%s`\n", utils.EscapeMarkdownV2Code(file.MimeType))
+		fmt.Fprintf(&text, i18n.Pick(lang, "📦 *Ukuran:* `%s`\n", "📦 *Size:* `%s`\n"), utils.EscapeMarkdownV2Code(utils.FormatBytes(file.Size)))
+		fmt.Fprintf(&text, i18n.Pick(lang, "🕒 *Diubah:* `%s`\n", "🕒 *Modified:* `%s`\n"), utils.EscapeMarkdownV2Code(file.ModTime))
+		fmt.Fprintf(&text, i18n.Pick(lang, "🏷️ *Jenis:* `%s`\n", "🏷️ *Type:* `%s`\n"), utils.EscapeMarkdownV2Code(file.MimeType))
 	} else {
-		text.WriteString("_Metadata limited atau rclone sedang sibuk_\n")
+		text.WriteString(i18n.Pick(lang, "_Detail file tidak tersedia, atau rclone sedang sibuk_\n", "_No details available, or rclone is busy_\n"))
 	}
 
 	text.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")

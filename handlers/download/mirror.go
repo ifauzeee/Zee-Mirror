@@ -11,10 +11,13 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
-var invalidDestMessage = service.GetErrorMessage("INVALID FORMAT", "Tujuan harus berbentuk `remote:/folder`")
+func invalidDestMessage(lang string) string {
+	return service.GetErrorMessage(i18n.Pick(lang, "FORMAT SALAH", "INVALID FORMAT"),
+		i18n.Pick(lang, "Tujuan harus berbentuk `remote:/folder`", "The destination must look like `remote:/folder`"))
+}
 
 // destRe matches a remote from rclone.conf. Other forms would reach this server's files: without ":"
 // rclone uses a local folder, and ":local:/x" or "a,opt=b:" define a remote on the spot.
@@ -76,10 +79,11 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 }
 
 func handleTransfer(s *service.BotService, message *tgbotapi.Message, args string, taskType service.TaskType) {
+	lang := s.GetUserLanguage(message.From.ID)
 	url, zip, unzip, password, quality, name, _, _ := utils.ParseFlags(args)
 	dests, ok := destsFrom(args)
 	if !ok {
-		s.Reply(message, invalidDestMessage)
+		s.Reply(message, invalidDestMessage(lang))
 		return
 	}
 
@@ -128,13 +132,13 @@ func handleTransfer(s *service.BotService, message *tgbotapi.Message, args strin
 		ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyTo(message), UserID: message.From.ID,
 	})
 	if err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 		return
 	}
 	slog.Info("Task created", "taskID", task.ID, "type", taskType, "url", url)
 
 	confirmMsg := tgbotapi.NewMessage(message.Chat.ID,
-		service.GetSuccessMessage("TASK QUEUED",
+		service.GetSuccessMessage(i18n.Pick(lang, "TASK MASUK ANTREAN", "TASK QUEUED"),
 			fmt.Sprintf("Task: `%s`\nFile: `%s`", task.ID, utils.EscapeMarkdownV2Code(fileName))))
 	confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	if _, err := s.Send(confirmMsg); err != nil {

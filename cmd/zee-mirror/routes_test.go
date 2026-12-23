@@ -15,7 +15,7 @@ func TestHelpListsEveryCommand(t *testing.T) {
 	for _, cmd := range r.GetAllCommandsFlat() {
 		entries = append(entries, basic.HelpCommandEntry{Name: cmd.Name, Category: cmd.Category})
 	}
-	text := basic.GenerateAllCommandsHelp(entries)
+	text := basic.GenerateAllCommandsHelp("id", entries)
 	for _, cmd := range entries {
 		if !strings.Contains(text, "`/"+cmd.Name+"`") {
 			t.Errorf("/%s has the unknown category %q", cmd.Name, cmd.Category)

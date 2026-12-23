@@ -3,7 +3,7 @@ package admin
 import (
 	"testing"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func TestParseUserArgs(t *testing.T) {

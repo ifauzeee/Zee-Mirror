@@ -238,7 +238,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 
 			onProgress(downloader.ProgressUpdate{Error: "Hardsub failed: " + err.Error()})
 		} else {
-			onProgress(downloader.ProgressUpdate{Message: "Hardsubbing completed!"})
+			onProgress(downloader.ProgressUpdate{Message: "Subtitles burned"})
 		}
 	}
 

@@ -5,9 +5,10 @@ import (
 	"os"
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/organizer"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func (s *BotService) updateTaskStatus(task *Task) {
@@ -51,7 +52,7 @@ func (s *BotService) sendVideoWithThumbnail(task *Task, text string) bool {
 		photo := tgbotapi.NewPhoto(snapshot.ChatID, tgbotapi.FilePath(thumb))
 		photo.Caption = text
 		photo.ParseMode = MarkdownV2
-		if keyboard := s.buildCompletionKeyboard(snapshot); keyboard != nil {
+		if keyboard := s.buildCompletionKeyboard(s.GetUserLanguage(snapshot.UserID), snapshot); keyboard != nil {
 			photo.ReplyMarkup = *keyboard
 		}
 		sentMsg, sendErr := s.Send(photo)
@@ -69,18 +70,18 @@ func (s *BotService) sendVideoWithThumbnail(task *Task, text string) bool {
 	return false
 }
 
-func (s *BotService) buildCompletionKeyboard(snapshot domain.TaskSnapshot) *tgbotapi.InlineKeyboardMarkup {
+func (s *BotService) buildCompletionKeyboard(lang string, snapshot domain.TaskSnapshot) *tgbotapi.InlineKeyboardMarkup {
 	if snapshot.Status != StatusCompleted || snapshot.RemoteURL == "" {
 		return nil
 	}
 
 	buttons := []tgbotapi.InlineKeyboardButton{
-		tgbotapi.NewInlineKeyboardButtonURL(domain.BtnTextCloudLink, snapshot.RemoteURL),
+		tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "☁️ Link Cloud", "☁️ Cloud Link"), snapshot.RemoteURL),
 	}
 
 	if s.Config.IndexURL != "" {
 		indexURL := utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), snapshot.RemotePath)
-		buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(domain.BtnTextIndexURL, indexURL))
+		buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "🌐 Link Index", "🌐 Index Link"), indexURL))
 	}
 
 	keyboard := tgbotapi.NewInlineKeyboardMarkup(buttons)
@@ -95,7 +96,7 @@ func (s *BotService) sendFinalMessage(task *Task, text string) {
 		msgID = task.ResultMessageID
 	})
 
-	keyboard := s.buildCompletionKeyboard(snapshot)
+	keyboard := s.buildCompletionKeyboard(s.GetUserLanguage(snapshot.UserID), snapshot)
 
 	if msgID != 0 {
 		if keyboard != nil {

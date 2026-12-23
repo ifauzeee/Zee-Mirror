@@ -359,8 +359,8 @@ func (u *UserBot) JoinChat(hash string) (string, error) {
 	}
 
 	if title == "" {
-		title = "Unknown Chat"
+		title = "-"
 	}
 
-	return fmt.Sprintf("Successfully joined: %s", title), nil
+	return title, nil
 }

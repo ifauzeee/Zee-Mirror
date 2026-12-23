@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func HandleDriveCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	answer := ""
 	defer func() { _, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer)) }()
 	if len(parts) < 2 {
@@ -40,14 +42,14 @@ func HandleDriveCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 
 	fullPath, ok := resolveCallbackPath(s, parts)
 	if !ok {
-		answer = "❌ Tombol kedaluwarsa, buka lagi dengan /ls"
+		answer = i18n.Pick(lang, "❌ Tombol kedaluwarsa, buka lagi dengan /ls", "❌ This button has expired, open /ls again")
 		return
 	}
 	switch parts[1] {
 	case "cd", "c":
 		ShowDriveList(s, message, fullPath, callback.Message.MessageID, page)
 	case "info", "i":
-		handleDriveFileInfoDetailed(s, callback.Message.Chat.ID, callback.Message.MessageID, fullPath)
+		handleDriveFileInfoDetailed(s, lang, callback.Message.Chat.ID, callback.Message.MessageID, fullPath)
 	case "confirm_delete", "df":
 		answer = executeDelete(s, callback, fullPath)
 	}
@@ -71,12 +73,13 @@ func deletePath(s *service.BotService, name string) (string, bool) {
 }
 
 func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, fileName string) string {
+	lang := s.GetUserLanguage(callback.From.ID)
 	if !s.IsAdmin(callback.From.ID) {
-		return "❌ Hanya Admin"
+		return i18n.Pick(lang, "❌ Hanya Admin", "❌ Admin only")
 	}
 	targetPath, ok := deletePath(s, fileName)
 	if !ok || hasParentRef(fileName) {
-		return "❌ Invalid path"
+		return i18n.Pick(lang, "❌ Path tidak valid", "❌ Invalid path")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -94,14 +97,14 @@ func executeDelete(s *service.BotService, callback *tgbotapi.CallbackQuery, file
 	}
 	if err != nil {
 		slog.Error("Failed to delete from drive", "error", err, "path", targetPath, "output", string(output))
-		s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf("❌ *Gagal menghapus file/folder*\n\nTarget: `%s`\nError: `%s`\nOutput: `%s`",
+		s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf(i18n.Pick(lang, "❌ *Gagal menghapus file/folder*\n\nTujuan: `%s`\nError: `%s`\nOutput: `%s`", "❌ *Could not delete the file/folder*\n\nTarget: `%s`\nError: `%s`\nOutput: `%s`"),
 			utils.EscapeMarkdownV2Code(fileName),
 			utils.EscapeMarkdownV2Code(err.Error()),
 			utils.EscapeMarkdownV2Code(utils.TruncateString(string(output), 100))))
-		return "❌ Gagal menghapus"
+		return i18n.Pick(lang, "❌ Gagal menghapus", "❌ Could not delete it")
 	}
 
 	s.EditMessage(callback.Message.Chat.ID, callback.Message.MessageID,
-		fmt.Sprintf("✅ *Berhasil dihapus*\n\n📁 `%s`", utils.EscapeMarkdownV2Code(fileName)))
-	return "✅ Dihapus"
+		fmt.Sprintf(i18n.Pick(lang, "✅ *Berhasil dihapus*\n\n📁 `%s`", "✅ *Deleted*\n\n📁 `%s`"), utils.EscapeMarkdownV2Code(fileName)))
+	return i18n.Pick(lang, "✅ Dihapus", "✅ Deleted")
 }

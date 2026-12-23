@@ -6,17 +6,18 @@ import (
 	"strings"
 
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 type CommandHandler func(s *service.BotService, msg *tgbotapi.Message)
 type CallbackHandler func(s *service.BotService, cb *tgbotapi.CallbackQuery)
 
 type CommandInfo struct {
-	DetailedFn  func() string
+	DetailedFn  func(lang string) string
 	Name        string
-	Description string
+	Description i18n.Text
 	Category    string
 	Emoji       string
 	Aliases     []string
@@ -145,6 +146,6 @@ func (r *Router) HandleCallback(cb *tgbotapi.CallbackQuery) {
 
 	slog.Warn("Unknown callback received", "data", cb.Data)
 	if r.service != nil && cb.ID != "" {
-		_, _ = r.service.Bot.Request(tgbotapi.NewCallback(cb.ID, "Aksi tidak dikenali"))
+		_, _ = r.service.Bot.Request(tgbotapi.NewCallback(cb.ID, i18n.Pick(r.service.GetUserLanguage(cb.From.ID), "Aksi tidak dikenali", "Unknown action")))
 	}
 }

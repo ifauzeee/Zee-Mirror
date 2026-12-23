@@ -16,18 +16,6 @@ import (
 	"zee-mirror/pkg/netguard"
 )
 
-func (s *BotService) addSessionStatus(sessionID, message string) {
-	s.TaskManager.Mu.Lock()
-	defer s.TaskManager.Mu.Unlock()
-	if session, exists := s.TaskManager.TorrentSessions[sessionID]; exists {
-		timestamp := time.Now().Format("15:04:05")
-		session.StatusMessages = append(session.StatusMessages, fmt.Sprintf("[%s] %s", timestamp, message))
-		if len(session.StatusMessages) > 10 {
-			session.StatusMessages = session.StatusMessages[len(session.StatusMessages)-10:]
-		}
-	}
-}
-
 func (s *BotService) FetchTorrentMetadataBackground(sessionID string) {
 	s.TaskManager.Mu.RLock()
 	session, exists := s.TaskManager.TorrentSessions[sessionID]
@@ -39,15 +27,14 @@ func (s *BotService) FetchTorrentMetadataBackground(sessionID string) {
 
 	s.TaskManager.Mu.Lock()
 	session.IsFetching = true
-	session.StatusMessages = []string{}
 	s.TaskManager.Mu.Unlock()
 
-	s.addSessionStatus(sessionID, "📡 Memulai pencarian metadata...")
 	slog.Info("Starting background metadata fetch", "sessionID", sessionID, "url", session.URL)
 
 	metaFilePath, tmpDir, err := s.getMetadataFilePath(sessionID, session.URL)
 	if err != nil {
-		s.updateSessionError(sessionID, err.Error())
+		slog.Warn("Failed to get torrent metadata", "sessionID", sessionID, "error", err)
+		s.stopFetching(sessionID)
 		return
 	}
 	if tmpDir != "" {
@@ -56,8 +43,7 @@ func (s *BotService) FetchTorrentMetadataBackground(sessionID string) {
 
 	var files []domain.TorrentFile
 	if metaFilePath != "" {
-		s.addSessionStatus(sessionID, "📋 Memparsing daftar file...")
-		files = s.parseTorrentMetadataFile(sessionID, metaFilePath)
+		files = s.parseTorrentMetadataFile(metaFilePath)
 	}
 
 	s.finalizeMetadataFetch(sessionID, files)
@@ -67,7 +53,6 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 	if strings.HasPrefix(sessionURL, "magnet:") {
 		tmpDir, err := os.MkdirTemp("", "torrent_meta_"+sessionID+"_")
 		if err != nil {
-			s.addSessionStatus(sessionID, "❌ Gagal membuat folder temporary.")
 			return "", "", fmt.Errorf("%w: failed to create temp dir: %w", domain.ErrStorage, err)
 		}
 
@@ -80,7 +65,6 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 	}
 
 	if strings.HasPrefix(sessionURL, "http") {
-		s.addSessionStatus(sessionID, "🌐 Mengunduh file .torrent...")
 		tmpDir, err := os.MkdirTemp("", "torrent_meta_"+sessionID+"_")
 		if err != nil {
 			return "", "", fmt.Errorf("%w: failed to create temp dir: %w", domain.ErrStorage, err)
@@ -93,7 +77,6 @@ func (s *BotService) getMetadataFilePath(sessionID, sessionURL string) (string, 
 		return path, tmpDir, nil
 	}
 
-	s.addSessionStatus(sessionID, "📄 Memproses file .torrent lokal...")
 	urlStr := strings.TrimPrefix(sessionURL, "file://")
 	slog.Info("Using local torrent file", "sessionID", sessionID, "path", urlStr)
 	return urlStr, "", nil
@@ -127,8 +110,6 @@ func downloadTorrentFile(url, path string) error {
 }
 
 func (s *BotService) fetchMagnetMetadata(sessionID, urlStr, tmpDir string) (string, error) {
-	s.addSessionStatus(sessionID, "🧲 Menghubungkan ke peer (Magnet Link)...")
-
 	fetchCtx, fetchCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer fetchCancel()
 
@@ -156,12 +137,10 @@ func (s *BotService) fetchMagnetMetadata(sessionID, urlStr, tmpDir string) (stri
 	metaFiles, _ := filepath.Glob(filepath.Join(tmpDir, "*.torrent"))
 	if len(metaFiles) > 0 {
 		metaFilePath := metaFiles[0]
-		s.addSessionStatus(sessionID, "✅ Metadata berhasil didapatkan.")
 		slog.Info("Found downloaded metadata file", "sessionID", sessionID, "path", metaFilePath)
 		return metaFilePath, nil
 	}
 
-	s.addSessionStatus(sessionID, "❌ Gagal mendapatkan file metadata .torrent.")
 	slog.Warn("No .torrent file found after aria2c run", "sessionID", sessionID, "output", output)
 	return "", fmt.Errorf("%w: metadata fetch failed", domain.ErrExternal)
 }
@@ -178,7 +157,6 @@ func (s *BotService) finalizeMetadataFetch(sessionID string, files []domain.Torr
 	session.IsFetching = false
 	if len(files) > 0 {
 		session.Files = files
-		session.Error = ""
 		slog.Info("Successfully fetched torrent metadata", "sessionID", sessionID, "files", len(files))
 
 		if session.FileName == "" {
@@ -186,7 +164,6 @@ func (s *BotService) finalizeMetadataFetch(sessionID string, files []domain.Torr
 		}
 	} else {
 		session.Files = nil
-		session.Error = "Gagal mengambil daftar file. Metadata mungkin korup atau tidak terbaca."
 		slog.Warn("Failed to parse torrent metadata", "sessionID", sessionID)
 	}
 }
@@ -230,16 +207,15 @@ func (s *BotService) determineTorrentName(files []domain.TorrentFile) string {
 	return ""
 }
 
-func (s *BotService) updateSessionError(sessionID, errMsg string) {
+func (s *BotService) stopFetching(sessionID string) {
 	s.TaskManager.Mu.Lock()
 	defer s.TaskManager.Mu.Unlock()
 	if session, exists := s.TaskManager.TorrentSessions[sessionID]; exists {
 		session.IsFetching = false
-		session.Error = errMsg
 	}
 }
 
-func (s *BotService) parseTorrentMetadataFile(sessionID, torrentPath string) []domain.TorrentFile {
+func (s *BotService) parseTorrentMetadataFile(torrentPath string) []domain.TorrentFile {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -247,7 +223,6 @@ func (s *BotService) parseTorrentMetadataFile(sessionID, torrentPath string) []d
 
 	if _, err := os.Stat(torrentPath); os.IsNotExist(err) {
 		slog.Error("Torrent file does not exist", "path", torrentPath)
-		s.addSessionStatus(sessionID, "❌ File metadata tidak ditemukan di sistem.")
 		return nil
 	}
 
@@ -257,14 +232,12 @@ func (s *BotService) parseTorrentMetadataFile(sessionID, torrentPath string) []d
 
 	if err != nil {
 		slog.Error("aria2c --show-files failed", "path", torrentPath, "error", err, "output", cleanOutput)
-		s.addSessionStatus(sessionID, "❌ Perintah show-files gagal dijalankan.")
 		return nil
 	}
 
 	files := parseTorrentOutput(cleanOutput)
 	if len(files) == 0 {
 		slog.Warn("No files parsed from output", "output", cleanOutput)
-		s.addSessionStatus(sessionID, "⚠️ Daftar file terbaca kosong dari metadata.")
 
 		slog.Info("Raw aria2c output for debugging", "output", cleanOutput)
 	}

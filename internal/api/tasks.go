@@ -8,6 +8,7 @@ import (
 	"slices"
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 )
 
@@ -27,7 +28,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.Service.TaskManager.CancelTask(taskID) {
-			writeError(w, http.StatusNotFound, "no active task with this id")
+			writeError(w, http.StatusNotFound, i18n.Error(language(r), "no active task with this id"))
 			return
 		}
 		w.WriteHeader(http.StatusOK)
@@ -68,7 +69,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !utils.IsValidURL(req.URL) {
-		writeError(w, http.StatusBadRequest, "URL must be http, https, ftp or magnet")
+		writeError(w, http.StatusBadRequest, i18n.Error(language(r), "URL must be http, https, ftp or magnet"))
 		return
 	}
 	if req.Type == "" {
@@ -84,7 +85,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		Zip: req.Zip, Unzip: req.Unzip, Password: req.Password, Quality: req.Quality,
 	})
 	if err != nil {
-		writeError(w, createTaskStatus(err), err.Error())
+		writeError(w, createTaskStatus(err), i18n.Error(language(r), err.Error()))
 		return
 	}
 
@@ -93,6 +94,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(task.GetSnapshot()); err != nil {
 		slog.Error("Failed to encode created task response", "error", err)
 	}
+}
+
+// language is the one the dashboard asks for. Other clients get English.
+func language(r *http.Request) string {
+	if r.Header.Get("Accept-Language") == "id" {
+		return "id"
+	}
+	return "en"
 }
 
 func createTaskStatus(err error) int {

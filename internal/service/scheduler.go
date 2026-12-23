@@ -9,9 +9,10 @@ import (
 
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/repository"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const schedulerPollInterval = 30 * time.Second
@@ -113,7 +114,11 @@ func (s *Scheduler) executeScheduled(ctx context.Context, st domain.ScheduledTas
 
 func (s *Scheduler) fail(ctx context.Context, st domain.ScheduledTask, cause error) error {
 	if s.manager.Bot != nil {
-		msg := tgbotapi.NewMessage(st.ChatID, fmt.Sprintf("Jadwal %s gagal dijalankan: %v\n%s", st.TaskType, cause, st.URL))
+		lang := "id"
+		if s.manager.Language != nil {
+			lang = s.manager.Language(st.UserID)
+		}
+		msg := tgbotapi.NewMessage(st.ChatID, fmt.Sprintf(i18n.Pick(lang, "Jadwal %s gagal dijalankan: %s\n%s", "The schedule %s could not start: %s\n%s"), st.TaskType, i18n.Error(lang, cause.Error()), st.URL))
 		if _, err := s.manager.Bot.Send(msg); err != nil {
 			slog.Error("Failed to report a scheduled task", "error", err, "id", st.ID)
 		}

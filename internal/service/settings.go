@@ -14,7 +14,7 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 type Settings struct {
@@ -47,8 +47,9 @@ func (s *Settings) Quality() string {
 }
 
 func (s *BotService) HandleSettings(message *tgbotapi.Message) {
+	lang := s.GetUserLanguage(message.From.ID)
 	text := s.formatSettingsMessage(message.From.ID)
-	keyboard := s.getSettingsKeyboard(message.From.ID)
+	keyboard := s.getSettingsKeyboard(lang)
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = MarkdownV2
@@ -62,7 +63,7 @@ func (s *BotService) HandleSettings(message *tgbotapi.Message) {
 func (s *BotService) HandleLanguage(message *tgbotapi.Message) {
 	lang := s.GetUserLanguage(message.From.ID)
 	text := i18n.T(lang, "settings_select_language")
-	keyboard := s.getSettingsKeyboard(message.From.ID)
+	keyboard := s.getSettingsKeyboard(lang)
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = MarkdownV2
@@ -72,6 +73,7 @@ func (s *BotService) HandleLanguage(message *tgbotapi.Message) {
 }
 
 func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, parts []string) {
+	lang := s.GetUserLanguage(callback.From.ID)
 	if len(parts) < 2 {
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
@@ -81,7 +83,7 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 	action := parts[1]
 	// Everything except the language applies to all users.
 	if !strings.HasPrefix(action, "lang_") && !s.IsAdmin(callback.From.ID) {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Hanya Admin"))
+		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, i18n.Pick(lang, "❌ Hanya Admin", "❌ Admin only")))
 		return
 	}
 	s.Settings.Mu.Lock()
@@ -100,36 +102,39 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 		s.Settings.Mu.RLock()
 		on := !s.Settings.AutoDeleteMessages
 		s.Settings.Mu.RUnlock()
-		answer = "❌ Auto Delete: OFF"
+		answer = i18n.Pick(lang, "❌ Hapus otomatis: MATI", "❌ Auto delete: OFF")
 		if on {
-			answer = "✅ Auto Delete: ON"
+			answer = i18n.Pick(lang, "✅ Hapus otomatis: AKTIF", "✅ Auto delete: ON")
 		}
 		err = s.saveSetting(ctx, "auto_delete_messages", strconv.FormatBool(on), func() { s.Settings.AutoDeleteMessages = on })
 
 	case "default_mirror", "default_leech":
 		mode := strings.TrimPrefix(action, "default_")
-		answer = "Default: " + mode
+		answer = i18n.Pick(lang, "Bawaan: ", "Default: ") + mode
 		err = s.saveSetting(ctx, "default_mode", mode, func() { s.Settings.DefaultMode = mode })
 
 	case "quality_720", "quality_1080", "quality_2160":
 		quality := strings.TrimPrefix(action, "quality_") + "p"
-		answer = "📺 Quality: " + quality
+		answer = i18n.Pick(lang, "📺 Kualitas: ", "📺 Quality: ") + quality
 		err = s.saveSetting(ctx, "ytdlp_quality", quality, func() { s.Settings.YTDLPQuality = quality })
 
-	case "lang_id", "lang_en", "lang_ja", "lang_zh":
-		lang := strings.TrimPrefix(action, "lang_")
+	case "lang_id", "lang_en":
+		lang = strings.TrimPrefix(action, "lang_")
 		flag, name := languageLabel(lang)
 		answer = flag + " " + name
 		err = s.DB.SetLanguage(ctx, callback.From.ID, lang)
+		if err == nil && s.OnLanguageChange != nil {
+			go s.OnLanguageChange(callback.From.ID, lang)
+		}
 	}
 	if err != nil {
 		slog.Error("Failed to save a setting", "error", err, "setting", action)
-		answer = "❌ Gagal menyimpan, coba lagi"
+		answer = i18n.Pick(lang, "❌ Gagal menyimpan, coba lagi", "❌ Could not save it, please try again")
 	}
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer))
 
 	text := s.formatSettingsMessage(callback.From.ID)
-	keyboard := s.getSettingsKeyboard(callback.From.ID)
+	keyboard := s.getSettingsKeyboard(lang)
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = MarkdownV2
@@ -149,16 +154,10 @@ func (s *BotService) saveSetting(ctx context.Context, key, value string, apply f
 }
 
 func languageLabel(lang string) (flag, name string) {
-	switch lang {
-	case "en":
+	if lang == "en" {
 		return "🇺🇸", "English"
-	case "ja":
-		return "🇯🇵", "日本語"
-	case "zh":
-		return "🇨🇳", "简体中文"
-	default:
-		return "🇮🇩", "Indonesia"
 	}
+	return "🇮🇩", "Indonesia"
 }
 
 func (s *BotService) formatSettingsMessage(userID int64) string {
@@ -167,9 +166,9 @@ func (s *BotService) formatSettingsMessage(userID int64) string {
 
 	lang := s.GetUserLanguage(userID)
 
-	autoDeleteStatus := "❌ OFF"
+	autoDeleteStatus := i18n.Pick(lang, "❌ MATI", "❌ OFF")
 	if s.Settings.AutoDeleteMessages {
-		autoDeleteStatus = "✅ ON"
+		autoDeleteStatus = i18n.Pick(lang, "✅ AKTIF", "✅ ON")
 	}
 
 	defaultModeEmoji := "📥"
@@ -209,7 +208,7 @@ func (s *BotService) formatSettingsMessage(userID int64) string {
 	)
 }
 
-func (s *BotService) getSettingsKeyboard(_ int64) tgbotapi.InlineKeyboardMarkup {
+func (s *BotService) getSettingsKeyboard(lang string) tgbotapi.InlineKeyboardMarkup {
 	s.Settings.Mu.RLock()
 	autoDelete, mode, quality := s.Settings.AutoDeleteMessages, s.Settings.DefaultMode, s.Settings.YTDLPQuality
 	s.Settings.Mu.RUnlock()
@@ -222,7 +221,7 @@ func (s *BotService) getSettingsKeyboard(_ int64) tgbotapi.InlineKeyboardMarkup 
 	}
 	btn := tgbotapi.NewInlineKeyboardButtonData
 	return tgbotapi.NewInlineKeyboardMarkup(
-		tgbotapi.NewInlineKeyboardRow(btn(mark(autoDelete, "Auto Delete"), "settings:auto_delete")),
+		tgbotapi.NewInlineKeyboardRow(btn(mark(autoDelete, i18n.Pick(lang, "Hapus Otomatis", "Auto Delete")), "settings:auto_delete")),
 		tgbotapi.NewInlineKeyboardRow(
 			btn(mark(mode == string(TypeMirror), "Mirror"), "settings:default_mirror"),
 			btn(mark(mode == string(TypeLeech), "Leech"), "settings:default_leech")),
@@ -231,7 +230,6 @@ func (s *BotService) getSettingsKeyboard(_ int64) tgbotapi.InlineKeyboardMarkup 
 			btn(mark(quality == "1080p", "1080p"), "settings:quality_1080"),
 			btn(mark(quality == "2160p", "4K"), "settings:quality_2160")),
 		tgbotapi.NewInlineKeyboardRow(
-			btn("Indonesia", "settings:lang_id"), btn("English", "settings:lang_en"),
-			btn("日本語", "settings:lang_ja"), btn("简体中文", "settings:lang_zh")),
+			btn("Indonesia", "settings:lang_id"), btn("English", "settings:lang_en")),
 	)
 }

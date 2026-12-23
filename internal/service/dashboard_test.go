@@ -10,7 +10,7 @@ import (
 
 	"zee-mirror/internal/domain"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,7 +70,7 @@ func TestDashboard_WaitsWhenTelegramAsks(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	s, _ := newBatchService(t, fakeEngine{})
-	bot, err := tgbotapi.NewBotAPIWithClient("1:x", srv.URL+"/bot%s/%s", srv.Client())
+	bot, err := tgbotapi.NewBotAPIWithOptions("1:x", tgbotapi.WithAPIEndpoint(srv.URL+"/bot%s/%s"), tgbotapi.WithHTTPClient(srv.Client()))
 	require.NoError(t, err)
 	s.Bot = bot
 	task := addTask(s, "a", chat, chat)

@@ -5,7 +5,7 @@ import (
 
 	"zee-mirror/internal/service"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func TestRouter_HandleMessage(t *testing.T) {

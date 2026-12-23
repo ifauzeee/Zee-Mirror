@@ -2,16 +2,25 @@ package media
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"testing"
+	"zee-mirror/internal/domain"
+	"zee-mirror/internal/repository"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 
 	"zee-mirror/internal/config"
 	"zee-mirror/internal/service"
 )
+
+type noUsers struct{ repository.FullRepository }
+
+func (noUsers) GetByID(context.Context, int64) (*domain.User, error) {
+	return nil, errors.New("no user")
+}
 
 func TestMediaCommands_IgnoreServerPaths(t *testing.T) {
 	old := execCommand
@@ -28,12 +37,12 @@ func TestMediaCommands_IgnoreServerPaths(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":{"id":1,"message_id":1,"chat":{"id":1}}}`))
 	}))
 	defer srv.Close()
-	bot, err := tgbotapi.NewBotAPIWithClient("1:x", srv.URL+"/bot%s/%s", srv.Client())
+	bot, err := tgbotapi.NewBotAPIWithOptions("1:x", tgbotapi.WithAPIEndpoint(srv.URL+"/bot%s/%s"), tgbotapi.WithHTTPClient(srv.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{OwnerID: 1}
-	s := &service.BotService{Config: cfg, Bot: bot, Auth: service.NewAuthService(cfg, nil, nil)}
+	s := &service.BotService{DB: noUsers{}, Config: cfg, Bot: bot, Auth: service.NewAuthService(cfg, nil, nil)}
 	message := &tgbotapi.Message{From: &tgbotapi.User{ID: 1}}
 
 	handlers := map[string]func(*service.BotService, *tgbotapi.Message, string){

@@ -6,8 +6,9 @@ import (
 	"strings"
 	"zee-mirror/internal/router"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func startPolling(ctx context.Context, bot *tgbotapi.BotAPI, botSvc *service.BotService, r *router.Router) {
@@ -41,7 +42,8 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 				if !botSvc.IsAuthorized(update.Message.From.ID) && !isStart {
 					slog.Warn("Unauthorized access attempt", "userID", update.Message.From.ID)
 
-					msg := tgbotapi.NewMessage(update.Message.Chat.ID, service.GetErrorMessage("ACCESS DENIED", "Anda belum terautentikasi untuk menggunakan bot ini.\nSilakan hubungi Owner untuk mendapatkan akses."))
+					lang := botSvc.GetUserLanguage(update.Message.From.ID)
+					msg := tgbotapi.NewMessage(update.Message.Chat.ID, service.GetErrorMessage(i18n.Pick(lang, "AKSES DITOLAK", "ACCESS DENIED"), i18n.Pick(lang, "Anda belum terautentikasi untuk menggunakan bot ini\\.\nSilakan hubungi Owner untuk mendapatkan akses\\.", "You do not have access to this bot yet\\.\nPlease ask the Owner for access\\.")))
 					msg.ParseMode = tgbotapi.ModeMarkdownV2
 					msg.ReplyParameters.MessageID = update.Message.MessageID
 					_, _ = botSvc.Send(msg)
@@ -62,7 +64,7 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 				if !botSvc.IsAuthorized(update.CallbackQuery.From.ID) && !isHelp {
 					slog.Warn("Unauthorized callback attempt", "userID", update.CallbackQuery.From.ID)
 
-					cb := tgbotapi.NewCallback(update.CallbackQuery.ID, "🚫 Access Denied")
+					cb := tgbotapi.NewCallback(update.CallbackQuery.ID, i18n.Pick(botSvc.GetUserLanguage(update.CallbackQuery.From.ID), "🚫 Akses Ditolak", "🚫 Access Denied"))
 					_, _ = botSvc.Bot.Request(cb)
 					continue
 				}

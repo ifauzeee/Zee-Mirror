@@ -5,9 +5,10 @@ WORKDIR /build
 COPY go.mod go.sum* ./
 RUN go mod download
 COPY . .
+# GOGC=20: the Telegram client library needs more than 4 GB of memory to compile otherwise.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o zee-mirror ./cmd/zee-mirror
+    CGO_ENABLED=0 GOOS=linux GOGC=20 go build -ldflags="-w -s" -o zee-mirror ./cmd/zee-mirror
 
 
 FROM alpine:3.25
@@ -17,7 +18,7 @@ LABEL description="Telegram Mirror/Leech Bot"
 # .build-deps only serves to build Python packages.
 # Dependabot updates requirements.txt, and every update installs fresh packages below.
 COPY requirements.txt /tmp/requirements.txt
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache && apk add --no-cache \
     ca-certificates \
     tzdata \
     aria2 \
@@ -35,7 +36,7 @@ RUN apk add --no-cache \
     echo "--js-runtimes node" > /etc/yt-dlp.conf && \
     apk del .build-deps
 
-COPY --from=rclone/rclone:1.75.1 /usr/local/bin/rclone /usr/bin/rclone
+COPY --from=rclone/rclone:1.76.1 /usr/local/bin/rclone /usr/bin/rclone
 RUN chmod 755 /usr/bin/rclone
 
 RUN addgroup -S botgroup && adduser -D -G botgroup botuser

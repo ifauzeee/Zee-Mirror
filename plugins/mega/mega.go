@@ -38,7 +38,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	} else if _, err := exec.LookPath("megadl"); err == nil {
 		cmdName = "megadl"
 	} else {
-		return fmt.Errorf("mega-get atau megadl tidak ditemukan di server. Silakan install MEGAcmd atau megatools di Dockerfile")
+		return fmt.Errorf("mega-get or megadl is not installed on the server")
 	}
 
 	args := []string{}
@@ -51,12 +51,12 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 
 	onProgress(downloader.ProgressUpdate{
-		Message: "Mengunduh file dari Mega (Progress tidak tersedia di mode CLI)...",
+		Message: "Downloading from Mega (no progress available)...",
 	})
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("gagal mengunduh dari Mega: %w, output: %s", err, string(output))
+		return fmt.Errorf("download from Mega failed: %w, output: %s", err, string(output))
 	}
 
 	task.Mu.Lock()

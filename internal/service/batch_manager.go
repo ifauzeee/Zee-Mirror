@@ -13,42 +13,11 @@ import (
 
 	"zee-mirror/internal/domain"
 	"zee-mirror/internal/uploader"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
-
-type BatchTask struct {
-	CreatedAt   time.Time
-	CompletedAt time.Time
-	Ctx         context.Context
-	ID          string
-	Name        string
-	Password    string
-	Error       string
-	RemoteURL   string
-	DownloadDir string
-	Status      TaskStatus
-	CancelFunc  context.CancelFunc
-	SubTasks    []*Task
-	URLs        []string
-	Mu          sync.RWMutex
-	TotalSize   int64
-	UserID      int64
-	ChatID      int64
-	Progress    float64
-	Completed   int
-	Failed      int
-}
-
-type BatchManager struct {
-	Batches map[string]*BatchTask
-	Mu      sync.RWMutex
-}
-
-func NewBatchManager() *BatchManager {
-	return &BatchManager{Batches: make(map[string]*BatchTask)}
-}
 
 type BatchOptions struct {
 	Name     string
@@ -92,40 +61,41 @@ func parseBatchArguments(args string) *BatchOptions {
 }
 
 func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if args == "" {
-		s.sendBatchHelp(message.Chat.ID)
+		s.sendBatchHelp(message.Chat.ID, lang)
 		return
 	}
 
 	if err := s.CheckQuota(message.From.ID); err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 		return
 	}
 
 	options := parseBatchArguments(args)
 
 	if len(options.URLs) == 0 {
-		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nTidak ada URL valid yang ditemukan\\.\n\nGunakan `/batch` untuk melihat cara penggunaan\\.")
+		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "❌ *Error*\n\nTidak ada URL valid yang ditemukan\\.\n\nGunakan `/batch` untuk melihat cara penggunaan\\.", "❌ *Error*\n\nNo valid URL was found\\.\n\nSend `/batch` to see how it works\\."))
 		msg.ParseMode = MarkdownV2
 		_, _ = s.Send(msg)
 		return
 	}
 	// The whole command counts as one request.
 	if err := s.TaskManager.checkRate(message.From.ID); err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 		return
 	}
 
 	if !options.ZipAll {
-		msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔄 *Creating %d regular tasks\\.\\.\\.*", len(options.URLs)))
+		msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf(i18n.Pick(lang, "🔄 *Membuat %d task\\.\\.\\.*", "🔄 *Creating %d tasks\\.\\.\\.*"), len(options.URLs)))
 		msg.ParseMode = MarkdownV2
 		_, _ = s.Send(msg)
 
 		if rejected := s.createBatchedTasks(message, options.URLs); len(rejected) > 0 {
 			const shown = 10
-			text := fmt.Sprintf("%d dari %d URL tidak diproses:\n%s", len(rejected), len(options.URLs), strings.Join(rejected[:min(shown, len(rejected))], "\n"))
+			text := fmt.Sprintf(i18n.Pick(lang, "%d dari %d URL tidak diproses:\n%s", "%d of %d URLs were not processed:\n%s"), len(rejected), len(options.URLs), strings.Join(rejected[:min(shown, len(rejected))], "\n"))
 			if len(rejected) > shown {
-				text += fmt.Sprintf("\n(%d lainnya)", len(rejected)-shown)
+				text += fmt.Sprintf(i18n.Pick(lang, "\n(%d lainnya)", "\n(%d more)"), len(rejected)-shown)
 			}
 			msg := tgbotapi.NewMessage(message.Chat.ID, text)
 			msg.LinkPreviewOptions.IsDisabled = true
@@ -151,6 +121,7 @@ func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
 
 // createBatchedTasks starts one normal task per URL and returns "URL: reason" for those it could not start.
 func (s *BotService) createBatchedTasks(message *tgbotapi.Message, urls []string) (rejected []string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	for i, url := range urls {
 		task, err := s.TaskManager.CreateTask(NewTask{
 			Type: TypeMirror, URL: url, FileName: utils.GetFileNameFromURL(url), Batched: true,
@@ -158,12 +129,12 @@ func (s *BotService) createBatchedTasks(message *tgbotapi.Message, urls []string
 		})
 		if errors.Is(err, domain.ErrQuotaExceeded) {
 			for _, rest := range urls[i:] {
-				rejected = append(rejected, fmt.Sprintf("%s: %v", utils.TruncateString(rest, 200), err))
+				rejected = append(rejected, fmt.Sprintf("%s: %s", utils.TruncateString(rest, 200), i18n.Error(lang, err.Error())))
 			}
 			break
 		}
 		if err != nil {
-			rejected = append(rejected, fmt.Sprintf("%s: %v", utils.TruncateString(url, 200), err))
+			rejected = append(rejected, fmt.Sprintf("%s: %s", utils.TruncateString(url, 200), i18n.Error(lang, err.Error())))
 			continue
 		}
 		slog.Info("Batch sub-task created", "taskID", task.ID, "url", url)
@@ -175,34 +146,14 @@ func (s *BotService) updateBatchStatus(batch *BatchTask) {
 	s.UpdateSharedDashboard(batch.ChatID, false)
 }
 
-func (s *BotService) sendBatchHelp(chatID int64) {
-	helpText := `📦 *Batch Download System*
-
-*Penggunaan:*
-` + "```" + `
-/batch
-URL1
-URL2
-URL3
-` + "```" + `
-
-*Flags Opsional:*
-• ` + "`-name <nama>`" + ` \- Nama batch
-• ` + "`-z`" + ` atau ` + "`-zip`" + ` \- Zip semua hasil
-• ` + "`-p <password>`" + ` \- Password untuk zip
-
-*Contoh:*
-` + "```" + `
-/batch -name MyDownloads -z
-https://example.com/file1.zip
-https://example.com/file2.mp4
-https://example.com/file3.7z
-` + "```" + `
-
-*Fitur:*
-✅ Download multiple URL sekaligus
-✅ Zip semua hasil dalam satu archive
-✅ Progress tracking per\-file dan total`
+func (s *BotService) sendBatchHelp(chatID int64, lang string) {
+	helpText := i18n.Pick(lang,
+		"📦 *Batch Download*\n\n*Penggunaan:*\n```\n/batch\nURL1\nURL2\nURL3\n```\n\n*Flags Opsional:*\n"+
+			"• `-name <nama>` \\- Nama batch\n• `-z` / `-zip` \\- Zip semua hasil\n• `-p <password>` \\- Password untuk zip\n\n*Contoh:*\n```\n/batch -name MyDownloads -z\nhttps://example.com/file1.zip\nhttps://example.com/file2.mp4\n```\n\n"+
+			"*Fitur:*\n✅ Download banyak URL sekaligus\n✅ Semua hasil dalam satu zip\n✅ Progres setiap file dan total",
+		"📦 *Batch Download*\n\n*Usage:*\n```\n/batch\nURL1\nURL2\nURL3\n```\n\n*Optional Flags:*\n"+
+			"• `-name <name>` \\- Name of the batch\n• `-z` / `-zip` \\- Zip all results\n• `-p <password>` \\- Zip password\n\n*Example:*\n```\n/batch -name MyDownloads -z\nhttps://example.com/file1.zip\nhttps://example.com/file2.mp4\n```\n\n"+
+			"*Features:*\n✅ Download several URLs at once\n✅ All results in one zip\n✅ Progress per file and in total")
 	msg := tgbotapi.NewMessage(chatID, helpText)
 	msg.ParseMode = MarkdownV2
 	_, _ = s.Send(msg)
@@ -232,7 +183,7 @@ func (s *BotService) createBatchTask(options *BatchOptions, chatID, userID int64
 		// Every item counts, so a batch cannot be larger than what is left of the daily limit.
 		if err := s.CheckQuota(userID); err != nil {
 			batch.URLs = options.URLs[:i]
-			s.HandleCreateTaskError(chatID, 0, fmt.Errorf("%w, %d dari %d URL diproses", err, i, len(options.URLs)))
+			s.HandleCreateTaskError(chatID, 0, userID, fmt.Errorf("%w, URLs processed: %d/%d", err, i, len(options.URLs)))
 			break
 		}
 		batch.SubTasks = append(batch.SubTasks, s.createBatchSubTask(batch, url, i))
@@ -302,14 +253,14 @@ func (s *BotService) runBatch(batch *BatchTask) error {
 		return err
 	}
 	if batch.Completed == 0 {
-		return fmt.Errorf("%w: tidak ada file yang berhasil diunduh", domain.ErrExternal)
+		return fmt.Errorf("%w: no file could be downloaded", domain.ErrExternal)
 	}
 
 	batch.SetStatus(StatusZipping)
 	s.updateBatchStatus(batch)
 	zipPath, err := s.zipBatchResults(batch)
 	if err != nil {
-		return fmt.Errorf("zip gagal: %w", err)
+		return fmt.Errorf("zip failed: %w", err)
 	}
 
 	batch.SetStatus(StatusUploading)
@@ -399,7 +350,7 @@ func (s *BotService) zipBatchResults(batch *BatchTask) (string, error) {
 func (s *BotService) uploadBatchResults(batch *BatchTask, zipPath string) error {
 	upload := domain.Task{ID: batch.ID, FileName: filepath.Base(zipPath), LocalPath: zipPath, UserID: batch.UserID}
 	if err := s.RcloneUploader.Upload(batch.Ctx, &upload, func(uploader.ProgressUpdate) {}); err != nil {
-		return fmt.Errorf("upload gagal: %w", err)
+		return fmt.Errorf("upload failed: %w", err)
 	}
 	batch.RemoteURL = upload.RemoteURL
 	slog.Info("Batch upload completed", "batchID", batch.ID)
@@ -409,18 +360,14 @@ func (s *BotService) uploadBatchResults(batch *BatchTask, zipPath string) error 
 func (s *BotService) sendBatchCompletionMessage(batch *BatchTask) {
 	duration := batch.CompletedAt.Sub(batch.CreatedAt)
 
-	title := `✅ *Batch Download Selesai\!*`
+	lang := s.GetUserLanguage(batch.UserID)
+	title := i18n.Pick(lang, `✅ *Batch Download Selesai\!*`, `✅ *Batch Download Completed\!*`)
 	if batch.Status == StatusFailed {
-		title = "❌ *Batch Download Gagal*\n\n" + utils.EscapeMarkdownV2(utils.TruncateString(batch.Error, 300))
+		title = i18n.Pick(lang, "❌ *Batch Download Gagal*\n\n", "❌ *Batch Download Failed*\n\n") + utils.EscapeMarkdownV2(utils.TruncateString(i18n.Error(lang, batch.Error), 300))
 	}
-	text := title + fmt.Sprintf(`
-
-🏷️ *Name:* %s
-📊 *Total Files:* %d
-✅ *Berhasil:* %d
-❌ *Gagal:* %d
-📦 *Total Size:* %s
-⏱️ *Duration:* %s`,
+	text := title + fmt.Sprintf(i18n.Pick(lang,
+		"\n\n🏷️ *Nama:* %s\n📊 *Jumlah File:* %d\n✅ *Berhasil:* %d\n❌ *Gagal:* %d\n📦 *Ukuran:* %s\n⏱️ *Durasi:* %s",
+		"\n\n🏷️ *Name:* %s\n📊 *Files:* %d\n✅ *Completed:* %d\n❌ *Failed:* %d\n📦 *Size:* %s\n⏱️ *Duration:* %s"),
 		utils.EscapeMarkdownV2(batch.Name),
 		len(batch.URLs),
 		batch.Completed,
@@ -430,7 +377,7 @@ func (s *BotService) sendBatchCompletionMessage(batch *BatchTask) {
 	)
 
 	if batch.RemoteURL != "" {
-		text += fmt.Sprintf("\n\n🔗 *Link:* [Download](%s)", escapeLinkURL(batch.RemoteURL))
+		text += fmt.Sprintf(i18n.Pick(lang, "\n\n🔗 *Link:* [Buka](%s)", "\n\n🔗 *Link:* [Open](%s)"), escapeLinkURL(batch.RemoteURL))
 	}
 
 	msg := tgbotapi.NewMessage(batch.ChatID, text)
@@ -458,79 +405,4 @@ func (s *BotService) cleanupBatch(batch *BatchTask) {
 		delete(s.BatchManager.Batches, batch.ID)
 		s.BatchManager.Mu.Unlock()
 	}()
-}
-
-func (b *BatchTask) isCancelled() bool {
-	b.Mu.RLock()
-	defer b.Mu.RUnlock()
-	return b.Status == StatusCancelled
-}
-
-func (b *BatchTask) SetStatus(status TaskStatus) {
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
-	// Cancel wins, mirroring the Task seam.
-	if b.Status == StatusCancelled && status != StatusCancelled {
-		return
-	}
-	b.Status = status
-	if isTerminalStatus(status) {
-		b.CompletedAt = time.Now()
-	}
-}
-
-func (b *BatchTask) SetError(err string) {
-	b.Mu.Lock()
-	b.Error = err
-	b.Mu.Unlock()
-	b.SetStatus(StatusFailed)
-}
-
-// Cancel terminates the batch and its sub-tasks via context propagation,
-// then records the terminal state. Idempotent: late completions cannot
-// overwrite the cancellation.
-func (b *BatchTask) Cancel() bool {
-	if b.CancelFunc != nil {
-		b.CancelFunc()
-	}
-	b.Mu.Lock()
-	defer b.Mu.Unlock()
-	if isTerminalStatus(b.Status) {
-		return false
-	}
-	b.Status = StatusCancelled
-	b.CompletedAt = time.Now()
-	return true
-}
-
-func (m *BatchManager) subTaskOwner(taskID string) (userID int64, found bool) {
-	m.Mu.RLock()
-	defer m.Mu.RUnlock()
-
-	for _, batch := range m.Batches {
-		for _, sub := range batch.SubTasks {
-			if sub.ID == taskID {
-				return batch.UserID, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func (m *BatchManager) CancelSubTask(taskID string) bool {
-	m.Mu.RLock()
-	defer m.Mu.RUnlock()
-
-	for _, batch := range m.Batches {
-		batch.Mu.RLock()
-		for _, sub := range batch.SubTasks {
-			if sub.ID == taskID {
-				sub.Cancel(StatusCancelled)
-				batch.Mu.RUnlock()
-				return true
-			}
-		}
-		batch.Mu.RUnlock()
-	}
-	return false
 }

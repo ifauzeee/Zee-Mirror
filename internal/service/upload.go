@@ -16,7 +16,7 @@ import (
 	"zee-mirror/internal/organizer"
 	"zee-mirror/internal/uploader"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func (s *BotService) UploadWithRclone(task *Task) error {
@@ -85,7 +85,7 @@ func (s *BotService) uploadProgress(task *Task, size int64) func(n int) {
 		}
 		task.UpdateFromUploadProgress(up)
 		if sent >= size { // our own Bot API server still has to pass the file on
-			task.Update(func() { task.ProcessingMessage = "Mengirim ke Telegram..." })
+			task.Update(func() { task.ProcessingMessage = "Sending to Telegram..." })
 		}
 		s.updateTaskStatus(task)
 	}

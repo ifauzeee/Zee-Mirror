@@ -12,27 +12,29 @@ import (
 	"strings"
 	"time"
 
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 	"zee-mirror/plugins/drive"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func (s *BotService) HandleClone(message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	url, _, _, _, _, name, _, _ := utils.ParseFlags(args)
 	if url == "" {
 		url = utils.ExtractURLFromText(args)
 	}
 
 	if url == "" {
-		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nBerikan URL Google Drive untuk di\\-clone\\.")
+		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "❌ *Error*\n\nBerikan URL Google Drive untuk di\\-clone\\.", "❌ *Error*\n\nGive the Google Drive URL to clone\\."))
 		msg.ParseMode = MarkdownV2
 		_, _ = s.Send(msg)
 		return
 	}
 
 	if !strings.Contains(url, "drive.google.com") && !strings.Contains(url, "docs.google.com") && !strings.Contains(url, "drive.usercontent.google.com") {
-		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nURL bukan link Google Drive yang valid\\.")
+		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "❌ *Error*\n\nURL bukan link Google Drive yang valid\\.", "❌ *Error*\n\nThis is not a valid Google Drive link\\."))
 		msg.ParseMode = MarkdownV2
 		_, _ = s.Send(msg)
 		return
@@ -52,7 +54,7 @@ func (s *BotService) HandleClone(message *tgbotapi.Message, args string) {
 		ChatID: message.Chat.ID, MessageID: message.MessageID, ReplyID: replyID, UserID: message.From.ID,
 	})
 	if err != nil {
-		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
+		s.HandleCreateTaskError(message.Chat.ID, message.MessageID, message.From.ID, err)
 		return
 	}
 	s.HandleAutoDelete(task)
@@ -69,7 +71,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 
 	driveID, isDir := drive.ExtractDriveID(task.URL)
 	if driveID == "" {
-		task.SetError("Gagal ekstrak ID dari URL Google Drive")
+		task.SetError("no Google Drive ID in URL")
 		s.updateTaskStatus(task)
 		return
 	}

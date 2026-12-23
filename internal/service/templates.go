@@ -10,7 +10,7 @@ import (
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const (
@@ -25,17 +25,20 @@ func buildTaskStatusText(lang string, snapshot domain.TaskSnapshot) string {
 	case domain.StatusCompleted:
 		duration := calculateDuration(snapshot)
 		sizeStr := determineSizeString(snapshot)
+		if sizeStr == UnknownSize {
+			sizeStr = i18n.Pick(lang, "Tidak diketahui", UnknownSize)
+		}
 
 		playlistLine := ""
 		if snapshot.PlaylistCount > 0 {
-			playlistLine = fmt.Sprintf("\n📋 *Playlist:* \\[%d/%d\\]", snapshot.PlaylistIndex, snapshot.PlaylistCount)
+			playlistLine = fmt.Sprintf(i18n.Pick(lang, "\n📋 *Playlist:* \\[%d/%d\\]", "\n📋 *Playlist:* \\[%d/%d\\]"), snapshot.PlaylistIndex, snapshot.PlaylistCount)
 		}
 
 		text = fmt.Sprintf("%s\n\n"+
-			"📄 *Name:* `%s`\n"+
-			"📦 *Size:* `%s`\n"+
-			"⏱ *Time:* `%s`\n"+
-			"📁 *Path:* `%s`%s",
+			i18n.Pick(lang, "📄 *Nama:* `%s`\n", "📄 *Name:* `%s`\n")+
+			i18n.Pick(lang, "📦 *Ukuran:* `%s`\n", "📦 *Size:* `%s`\n")+
+			i18n.Pick(lang, "⏱ *Waktu:* `%s`\n", "⏱ *Time:* `%s`\n")+
+			i18n.Pick(lang, "📁 *Lokasi:* `%s`%s", "📁 *Path:* `%s`%s"),
 			i18n.T(lang, "status_completed"),
 			utils.EscapeMarkdownV2Code(snapshot.FileName),
 			utils.EscapeMarkdownV2Code(sizeStr),
@@ -46,7 +49,7 @@ func buildTaskStatusText(lang string, snapshot domain.TaskSnapshot) string {
 		text = fmt.Sprintf("%s\n📄 `%s`\nError: `%s`",
 			i18n.T(lang, "status_failed"),
 			utils.EscapeMarkdownV2Code(snapshot.FileName),
-			utils.EscapeMarkdownV2Code(utils.TruncateString(snapshot.Error, 100)))
+			utils.EscapeMarkdownV2Code(utils.TruncateString(i18n.Error(lang, snapshot.Error), 100)))
 	default:
 		return ""
 	}
@@ -101,19 +104,19 @@ func ProfessionalMessage(title string, content string) string {
 		LineSeparator)
 }
 
-func HelpDetailMessage(title, kegunaan, caraPakai, contoh, extra string) string {
+func HelpDetailMessage(lang, title, kegunaan, caraPakai, contoh, extra string) string {
 	content := ""
 
 	if kegunaan != "" {
-		content += "📝 *KEGUNAAN*\n" + utils.EscapeMarkdownV2(kegunaan) + "\n\n"
+		content += i18n.Pick(lang, "📝 *KEGUNAAN*\n", "📝 *WHAT IT DOES*\n") + utils.EscapeMarkdownV2(kegunaan) + "\n\n"
 	}
 
 	if caraPakai != "" {
-		content += "📌 *CARA PAKAI*\n" + utils.EscapeMarkdownV2(caraPakai) + "\n\n"
+		content += i18n.Pick(lang, "📌 *CARA PAKAI*\n", "📌 *HOW TO USE*\n") + utils.EscapeMarkdownV2(caraPakai) + "\n\n"
 	}
 
 	if contoh != "" {
-		content += "💡 *CONTOH*\n" + utils.EscapeMarkdownV2(contoh)
+		content += i18n.Pick(lang, "💡 *CONTOH*\n", "💡 *EXAMPLES*\n") + utils.EscapeMarkdownV2(contoh)
 	}
 
 	if extra != "" {
@@ -128,8 +131,8 @@ func GetWelcomeMessage(lang, userName string) string {
 	return ProfessionalMessage(i18n.T(lang, "welcome_title"), content)
 }
 
-func GetStatusHeader() string {
-	return fmt.Sprintf("📊 <b>STATUS TASK AKTIF</b>\n%s\n\n", LineSeparator)
+func GetStatusHeader(lang string) string {
+	return fmt.Sprintf(i18n.Pick(lang, "📊 <b>STATUS TASK AKTIF</b>\n%s\n\n", "📊 <b>ACTIVE TASKS</b>\n%s\n\n"), LineSeparator)
 }
 
 func FormatTaskProfessional(lang string, taskSnapshot domain.TaskSnapshot) string {
@@ -143,14 +146,14 @@ func FormatTaskProfessional(lang string, taskSnapshot domain.TaskSnapshot) strin
 
 	totalSizeStr := utils.FormatBytes(taskSnapshot.TotalSize)
 	if taskSnapshot.TotalSize == 0 {
-		totalSizeStr = "Unknown"
+		totalSizeStr = i18n.Pick(lang, "Tidak diketahui", "Unknown")
 	}
 
 	msgLine := ""
 	if taskSnapshot.ProcessingMessage != "" {
-		msgLine = fmt.Sprintf("💬 <b>Status:</b> <i>%s</i>\n", html.EscapeString(taskSnapshot.ProcessingMessage))
+		msgLine = fmt.Sprintf("💬 <b>Status:</b> <i>%s</i>\n", html.EscapeString(i18n.Error(lang, taskSnapshot.ProcessingMessage)))
 	} else if taskSnapshot.Status == domain.StatusDownloading && taskSnapshot.Progress >= 100 {
-		msgLine = "💬 <b>Status:</b> <i>Memproses file...</i>\n"
+		msgLine = i18n.Pick(lang, "💬 <b>Status:</b> <i>Memproses file...</i>\n", "💬 <b>Status:</b> <i>Processing the file...</i>\n")
 	}
 
 	playlistInfo := ""
@@ -164,9 +167,9 @@ func FormatTaskProfessional(lang string, taskSnapshot domain.TaskSnapshot) strin
 			"%s"+
 			"%s"+
 			"📄 <b>File:</b> <code>%s</code>\n"+
-			"📦 <b>Size:</b> <code>%s / %s</code>\n"+
-			"⚡ <b>Speed:</b> <code>%s</code> • ⏱️ <b>ETA:</b> <code>%s</code>\n"+
-			"🚫 <b>Cancel:</b> /cancel_%s\n",
+			i18n.Pick(lang, "📦 <b>Ukuran:</b> <code>%s / %s</code>\n", "📦 <b>Size:</b> <code>%s / %s</code>\n")+
+			i18n.Pick(lang, "⚡ <b>Kecepatan:</b> <code>%s</code> • ⏱️ <b>Sisa:</b> <code>%s</code>\n", "⚡ <b>Speed:</b> <code>%s</code> • ⏱️ <b>Left:</b> <code>%s</code>\n")+
+			i18n.Pick(lang, "🚫 <b>Batalkan:</b> /cancel_%s\n", "🚫 <b>Cancel:</b> /cancel_%s\n"),
 		html.EscapeString(taskSnapshot.ID),
 		emoji,
 		html.EscapeString(i18n.T(lang, strings.ToLower(string(taskSnapshot.Status)))),
@@ -182,14 +185,14 @@ func FormatTaskProfessional(lang string, taskSnapshot domain.TaskSnapshot) strin
 	)
 }
 
-func GetStartKeyboard(_ string) tgbotapi.InlineKeyboardMarkup {
+func GetStartKeyboard(lang string) tgbotapi.InlineKeyboardMarkup {
 	btn := tgbotapi.NewInlineKeyboardButtonData
 	return tgbotapi.NewInlineKeyboardMarkup(
-		tgbotapi.NewInlineKeyboardRow(btn("Status", "dashboard:status"), btn("Statistik", "dashboard:stats")),
-		tgbotapi.NewInlineKeyboardRow(btn("Sistem", "dashboard:system"), btn("Storage", "dashboard:storage")),
-		tgbotapi.NewInlineKeyboardRow(btn("File Drive", "dashboard:files"), btn("Media", "dashboard:media")),
+		tgbotapi.NewInlineKeyboardRow(btn("Status", "dashboard:status"), btn(i18n.Pick(lang, "Statistik", "Statistics"), "dashboard:stats")),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "Sistem", "System"), "dashboard:system"), btn("Storage", "dashboard:storage")),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "File Drive", "Drive Files"), "dashboard:files"), btn("Media", "dashboard:media")),
 		tgbotapi.NewInlineKeyboardRow(btn("Ping", "dashboard:ping"), btn("Speedtest", "dashboard:speed")),
-		tgbotapi.NewInlineKeyboardRow(btn("Bantuan", "help"), btn("Tutup", "dashboard:close")),
+		tgbotapi.NewInlineKeyboardRow(btn(i18n.Pick(lang, "Bantuan", "Help"), "help"), btn(i18n.Pick(lang, "Tutup", "Close"), "dashboard:close")),
 	)
 }
 

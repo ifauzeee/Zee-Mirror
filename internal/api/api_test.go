@@ -12,7 +12,7 @@ import (
 	"zee-mirror/internal/repository/mocks"
 	"zee-mirror/internal/service"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/mock"
 )

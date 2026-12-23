@@ -5,9 +5,10 @@ import (
 	"path"
 	"strings"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 // Telegram allows at most 100 buttons per message and 64 bytes of callback
@@ -49,7 +50,7 @@ func parentButton(s *service.BotService, relPath, label string) tgbotapi.InlineK
 	return tgbotapi.NewInlineKeyboardButtonData(label, "dr:c:id:"+s.StorePath(parent))
 }
 
-func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFile, relPath string, page int) tgbotapi.InlineKeyboardMarkup {
+func buildDriveNavigationKeyboard(s *service.BotService, lang string, files []service.DriveFile, relPath string, page int) tgbotapi.InlineKeyboardMarkup {
 	var btns []tgbotapi.InlineKeyboardButton
 	for _, f := range drivePage(files, page) {
 		full := f.Name
@@ -68,41 +69,41 @@ func buildDriveNavigationKeyboard(s *service.BotService, files []service.DriveFi
 		}
 		var pager []tgbotapi.InlineKeyboardButton
 		if page > 0 {
-			pager = append(pager, button("Sebelumnya", page-1))
+			pager = append(pager, button(i18n.Pick(lang, "Sebelumnya", "Previous"), page-1))
 		}
 		if page < pages-1 {
-			pager = append(pager, button("Berikutnya", page+1))
+			pager = append(pager, button(i18n.Pick(lang, "Berikutnya", "Next"), page+1))
 		}
 		rows = append(rows, pager)
 	}
 	var nav []tgbotapi.InlineKeyboardButton
 	if strings.Trim(relPath, "/") != "" {
-		nav = append(nav, parentButton(s, relPath, "Naik"), tgbotapi.NewInlineKeyboardButtonData("Awal", "dr:h"))
+		nav = append(nav, parentButton(s, relPath, i18n.Pick(lang, "Naik", "Up")), tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Awal", "Home"), "dr:h"))
 	} else {
 		nav = append(nav, tgbotapi.NewInlineKeyboardButtonData("Menu", "dashboard:back"))
 	}
-	nav = append(nav, tgbotapi.NewInlineKeyboardButtonData("Tutup", "dr:x"))
+	nav = append(nav, tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Tutup", "Close"), "dr:x"))
 	return tgbotapi.NewInlineKeyboardMarkup(append(rows, nav)...)
 }
 
-func buildSearchNavigationKeyboard(s *service.BotService, files []service.DriveFile) tgbotapi.InlineKeyboardMarkup {
+func buildSearchNavigationKeyboard(s *service.BotService, lang string, files []service.DriveFile) tgbotapi.InlineKeyboardMarkup {
 	var btns []tgbotapi.InlineKeyboardButton
 	for _, f := range drivePage(files, 0) {
 		btns = append(btns, driveEntryButton(s, f, f.Path))
 	}
 	rows := driveRows(btns)
 	return tgbotapi.NewInlineKeyboardMarkup(append(rows, tgbotapi.NewInlineKeyboardRow(
-		tgbotapi.NewInlineKeyboardButtonData("Awal", "dr:h"),
-		tgbotapi.NewInlineKeyboardButtonData("Tutup", "dr:x")))...)
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Awal", "Home"), "dr:h"),
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Tutup", "Close"), "dr:x")))...)
 }
 
-func buildFileInfoKeyboard(s *service.BotService, relPath string, cloudLink string) tgbotapi.InlineKeyboardMarkup {
+func buildFileInfoKeyboard(s *service.BotService, lang, relPath, cloudLink string) tgbotapi.InlineKeyboardMarkup {
 	var rows [][]tgbotapi.InlineKeyboardButton
 	if strings.HasPrefix(cloudLink, "http://") || strings.HasPrefix(cloudLink, "https://") {
-		rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonURL("Buka link", cloudLink)))
+		rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "Buka link", "Open link"), cloudLink)))
 	}
 	rows = append(rows, tgbotapi.NewInlineKeyboardRow(
-		parentButton(s, relPath, "Kembali"),
-		tgbotapi.NewInlineKeyboardButtonData("Tutup", "dr:x")))
+		parentButton(s, relPath, i18n.Pick(lang, "Kembali", "Back")),
+		tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Tutup", "Close"), "dr:x")))
 	return tgbotapi.NewInlineKeyboardMarkup(rows...)
 }

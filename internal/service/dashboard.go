@@ -12,11 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"zee-mirror/internal/domain"
 	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 var lastStatusText = make(map[int64]string)
@@ -178,8 +177,9 @@ func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew boo
 	tm.LastTasksCount[chatID] = totalTasks
 	tm.Mu.Unlock()
 
-	text := s.buildStatusDashboardText(s.dashboardLanguage(chatID, tasks), tasks, batches, page)
-	keyboard := buildNavigationKeyboard(page, totalPages)
+	lang := s.dashboardLanguage(chatID, tasks)
+	text := s.buildStatusDashboardText(lang, tasks, batches, page)
+	keyboard := buildNavigationKeyboard(lang, page, totalPages)
 
 	tm.StatusMu.Unlock()
 
@@ -199,7 +199,7 @@ func calculateTotalPages(totalTasks int) int {
 }
 
 func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batches []*BatchTask, page int) string {
-	text := GetStatusHeader()
+	text := GetStatusHeader(lang)
 
 	allTasks := make([]interface{}, 0, len(tasks)+len(batches))
 	for _, b := range batches {
@@ -238,11 +238,11 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 			emoji := utils.StatusEmoji(string(batch.Status))
 			batchID := html.EscapeString(batch.ID)
 			text += fmt.Sprintf("📦 <b>Batch:</b> <code>%s</code> • %s <b>%s</b>\n"+
-				"📈 <b>Progres:</b> <code>%.1f%%</code> (%d/%d)\n"+
-				"🚫 <b>Cancel:</b> /cancel_%s\n\n",
+				i18n.Pick(lang, "📈 <b>Progres:</b> <code>%.1f%%</code> (%d/%d)\n", "📈 <b>Progress:</b> <code>%.1f%%</code> (%d/%d)\n")+
+				i18n.Pick(lang, "🚫 <b>Batalkan:</b> /cancel_%s\n\n", "🚫 <b>Cancel:</b> /cancel_%s\n\n"),
 				batchID,
 				emoji,
-				html.EscapeString(utils.FormatStatus(string(batch.Status))),
+				html.EscapeString(i18n.T(lang, string(batch.Status))),
 				batch.Progress,
 				batch.Completed,
 				len(batch.SubTasks),
@@ -258,26 +258,26 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 	totalPages := calculateTotalPages(totalTasks)
 	text += CompactSeparator + "\n"
 	if totalPages > 1 {
-		text += fmt.Sprintf("📄 <b>Halaman:</b> %d/%d • ", page+1, totalPages)
+		text += fmt.Sprintf(i18n.Pick(lang, "📄 <b>Halaman:</b> %d/%d • ", "📄 <b>Page:</b> %d/%d • "), page+1, totalPages)
 	}
 
 	if len(batches) > 0 {
-		text += fmt.Sprintf("<i>Active: %d batches, %d regular tasks</i>", len(batches), len(tasks))
+		text += fmt.Sprintf(i18n.Pick(lang, "<i>Aktif: %d batch, %d task biasa</i>", "<i>Active: %d batches, %d regular tasks</i>"), len(batches), len(tasks))
 	} else {
-		text += fmt.Sprintf("<i>Total: %d task aktif</i>", len(tasks))
+		text += fmt.Sprintf(i18n.Pick(lang, "<i>Total: %d task aktif</i>", "<i>Total: %d active tasks</i>"), len(tasks))
 	}
 
 	return text
 }
 
-func buildNavigationKeyboard(page, totalPages int) tgbotapi.InlineKeyboardMarkup {
+func buildNavigationKeyboard(lang string, page, totalPages int) tgbotapi.InlineKeyboardMarkup {
 	var row []tgbotapi.InlineKeyboardButton
 	if page > 0 {
-		row = append(row, tgbotapi.NewInlineKeyboardButtonData("Sebelumnya", fmt.Sprintf("dashboard:page:%d", page-1)))
+		row = append(row, tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Sebelumnya", "Previous"), fmt.Sprintf("dashboard:page:%d", page-1)))
 	}
-	row = append(row, tgbotapi.NewInlineKeyboardButtonData("Refresh", "refresh_status"))
+	row = append(row, tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Perbarui", "Refresh"), "refresh_status"))
 	if page+1 < totalPages {
-		row = append(row, tgbotapi.NewInlineKeyboardButtonData("Berikutnya", fmt.Sprintf("dashboard:page:%d", page+1)))
+		row = append(row, tgbotapi.NewInlineKeyboardButtonData(i18n.Pick(lang, "Berikutnya", "Next"), fmt.Sprintf("dashboard:page:%d", page+1)))
 	}
 	return tgbotapi.NewInlineKeyboardMarkup(row)
 }
@@ -351,128 +351,5 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 
 	if err := s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), fmt.Sprintf("%d", sentMsg.MessageID)); err != nil {
 		slog.Warn("Failed to save the status message", "error", err, "chatID", chatID)
-	}
-}
-
-func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
-	if args == "" {
-		s.Reply(message, GetErrorMessage("CANCEL ERROR", "Gunakan: /cancel <TaskID>\n\nLihat daftar task dengan /status"))
-		return
-	}
-
-	taskID := args
-
-	lang := s.GetUserLanguage(message.From.ID)
-	denied := func() {
-		s.Reply(message, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "not_task_owner")))
-	}
-
-	switch err := s.cancelTaskFor(message.From.ID, taskID); {
-	case err == nil:
-		s.Reply(message, GetSuccessMessage("TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "task_cancelled"), taskID)))
-		s.UpdateSharedDashboard(message.Chat.ID, false)
-		return
-	case errors.Is(err, domain.ErrUnauthorized):
-		denied()
-		return
-	}
-
-	bm := s.BatchManager
-	bm.Mu.RLock()
-	foundBatch := false
-	var targetBatch *BatchTask
-	for _, batch := range bm.Batches {
-		if batch.ID == taskID {
-			targetBatch = batch
-			foundBatch = true
-			break
-		}
-	}
-	bm.Mu.RUnlock()
-
-	if foundBatch {
-		if !s.canManage(message.From.ID, targetBatch.UserID) {
-			denied()
-			return
-		}
-		targetBatch.Cancel()
-		s.Reply(message, GetSuccessMessage("BATCH CANCELLED", fmt.Sprintf(i18n.T(lang, "batch_cancelled"), taskID)))
-		s.UpdateSharedDashboard(message.Chat.ID, false)
-		return
-	}
-
-	if owner, ok := s.BatchManager.subTaskOwner(taskID); ok && !s.canManage(message.From.ID, owner) {
-		denied()
-		return
-	}
-	if s.BatchManager.CancelSubTask(taskID) {
-		s.Reply(message, GetSuccessMessage("SUB-TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "sub_task_cancelled"), taskID)))
-		s.UpdateSharedDashboard(message.Chat.ID, false)
-		return
-	}
-
-	s.Reply(message, GetErrorMessage("NOT FOUND", fmt.Sprintf(i18n.T(lang, "task_not_found"), utils.EscapeMarkdownV2(taskID))))
-}
-
-// cancelTaskFor cancels the task with this ID or GID if it belongs to the user or the user is an admin.
-func (s *BotService) cancelTaskFor(userID int64, id string) error {
-	task := s.TaskManager.GetTask(id)
-	if task == nil {
-		task = s.TaskManager.GetTaskByGID(id)
-	}
-	if task == nil {
-		return domain.ErrNotFound
-	}
-	if !s.canManage(userID, task.UserID) {
-		return domain.ErrUnauthorized
-	}
-	if !s.TaskManager.CancelTask(task.ID) {
-		return domain.ErrNotFound
-	}
-	return nil
-}
-
-func (s *BotService) HandleCancelAll(message *tgbotapi.Message) {
-	if !s.IsAdmin(message.From.ID) {
-		lang := s.GetUserLanguage(message.From.ID)
-		msg := tgbotapi.NewMessage(message.Chat.ID, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "admin_only")))
-		msg.ParseMode = MarkdownV2
-		_, _ = s.Send(msg)
-		return
-	}
-
-	count := s.TaskManager.CancelAllTasks()
-
-	s.BatchManager.Mu.RLock()
-	var batchIDs []string
-	for id := range s.BatchManager.Batches {
-		batchIDs = append(batchIDs, id)
-	}
-	s.BatchManager.Mu.RUnlock()
-
-	for _, id := range batchIDs {
-		s.BatchManager.Mu.RLock()
-		b, exists := s.BatchManager.Batches[id]
-		s.BatchManager.Mu.RUnlock()
-		if exists && b.Cancel() {
-			count++
-		}
-	}
-
-	lang := s.GetUserLanguage(message.From.ID)
-	msg := tgbotapi.NewMessage(message.Chat.ID, GetSuccessMessage("CANCEL ALL", fmt.Sprintf(i18n.T(lang, "all_tasks_cancelled"), count)))
-	msg.ParseMode = MarkdownV2
-	_, _ = s.Send(msg)
-	s.UpdateSharedDashboard(message.Chat.ID, false)
-}
-
-func (s *BotService) HandleCancelCallback(callback *tgbotapi.CallbackQuery, taskID string) {
-	if err := s.cancelTaskFor(callback.From.ID, taskID); err == nil {
-		callbackConfig := tgbotapi.NewCallback(callback.ID, fmt.Sprintf("✅ Task %s dibatalkan", taskID))
-		_, _ = s.Bot.Request(callbackConfig)
-		s.UpdateSharedDashboard(callback.Message.Chat.ID, false)
-	} else {
-		callbackConfig := tgbotapi.NewCallback(callback.ID, "❌ Gagal membatalkan task")
-		_, _ = s.Bot.Request(callbackConfig)
 	}
 }

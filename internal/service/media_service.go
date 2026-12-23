@@ -12,9 +12,10 @@ import (
 	"zee-mirror/internal/domain"
 
 	"zee-mirror/internal/config"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 type FFProbeOutput struct {
@@ -121,19 +122,19 @@ func (s *MediaService) GenerateScreenshotsList(inputPath string, count int) ([]s
 	return screenshots, nil
 }
 
-func (s *MediaService) FormatMediaInfo(filename string, info FFProbeOutput) string {
+func (s *MediaService) FormatMediaInfo(lang, filename string, info FFProbeOutput) string {
 	var content strings.Builder
 
 	fmt.Fprintf(&content, "📄 *File:* `%s`\n", utils.EscapeMarkdownV2Code(filename))
 	size, _ := strconv.ParseInt(info.Format.Size, 10, 64)
-	fmt.Fprintf(&content, "⚖️ *Size:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(size)))
+	fmt.Fprintf(&content, i18n.Pick(lang, "⚖️ *Ukuran:* `%s`\n", "⚖️ *Size:* `%s`\n"), utils.EscapeMarkdownV2Code(utils.FormatBytes(size)))
 
 	durationSec, _ := strconv.ParseFloat(info.Format.Duration, 64)
 	duration := time.Duration(durationSec * float64(time.Second))
-	fmt.Fprintf(&content, "🕒 *Duration:* `%s`\n", utils.EscapeMarkdownV2Code(utils.FormatDuration(duration)))
+	fmt.Fprintf(&content, i18n.Pick(lang, "🕒 *Durasi:* `%s`\n", "🕒 *Duration:* `%s`\n"), utils.EscapeMarkdownV2Code(utils.FormatDuration(duration)))
 
 	bitrate, _ := strconv.ParseInt(info.Format.BitRate, 10, 64)
-	fmt.Fprintf(&content, "📊 *Overall Bitrate:* `%s/s`\n", utils.EscapeMarkdownV2Code(utils.FormatBytes(bitrate/8)))
+	fmt.Fprintf(&content, i18n.Pick(lang, "📊 *Bitrate Total:* `%s/s`\n", "📊 *Overall Bitrate:* `%s/s`\n"), utils.EscapeMarkdownV2Code(utils.FormatBytes(bitrate/8)))
 	fmt.Fprintf(&content, "📦 *Format:* `%s`\n", utils.EscapeMarkdownV2Code(info.Format.FormatName))
 
 	videoCount := 0
@@ -142,13 +143,13 @@ func (s *MediaService) FormatMediaInfo(filename string, info FFProbeOutput) stri
 		switch st.CodecType {
 		case "video":
 			videoCount++
-			fmt.Fprintf(&content, "\n🎬 *VIDEO STREAM \\#%d*\n", videoCount)
+			fmt.Fprintf(&content, i18n.Pick(lang, "\n🎬 *VIDEO \\#%d*\n", "\n🎬 *VIDEO STREAM \\#%d*\n"), videoCount)
 			fmt.Fprintf(&content, " • *Codec:* `%s`\n", utils.EscapeMarkdownV2Code(st.CodecName))
-			fmt.Fprintf(&content, " • *Resolution:* `%dx%d`\n", st.Width, st.Height)
+			fmt.Fprintf(&content, i18n.Pick(lang, " • *Resolusi:* `%dx%d`\n", " • *Resolution:* `%dx%d`\n"), st.Width, st.Height)
 			if st.DisplayAspectRatio != "" {
-				fmt.Fprintf(&content, " • *Aspect Ratio:* `%s`\n", utils.EscapeMarkdownV2Code(st.DisplayAspectRatio))
+				fmt.Fprintf(&content, i18n.Pick(lang, " • *Rasio Aspek:* `%s`\n", " • *Aspect Ratio:* `%s`\n"), utils.EscapeMarkdownV2Code(st.DisplayAspectRatio))
 			}
-			fmt.Fprintf(&content, " • *Pixel Format:* `%s`\n", utils.EscapeMarkdownV2Code(st.PixFmt))
+			fmt.Fprintf(&content, i18n.Pick(lang, " • *Format Piksel:* `%s`\n", " • *Pixel Format:* `%s`\n"), utils.EscapeMarkdownV2Code(st.PixFmt))
 			fpsParts := strings.Split(st.RFrameRate, "/")
 			if len(fpsParts) == 2 {
 				f1, _ := strconv.ParseFloat(fpsParts[0], 64)
@@ -159,9 +160,9 @@ func (s *MediaService) FormatMediaInfo(filename string, info FFProbeOutput) stri
 			}
 		case "audio":
 			audioCount++
-			fmt.Fprintf(&content, "\n🎵 *AUDIO STREAM \\#%d*\n", audioCount)
+			fmt.Fprintf(&content, i18n.Pick(lang, "\n🎵 *AUDIO \\#%d*\n", "\n🎵 *AUDIO STREAM \\#%d*\n"), audioCount)
 			fmt.Fprintf(&content, " • *Codec:* `%s`\n", utils.EscapeMarkdownV2Code(st.CodecName))
-			fmt.Fprintf(&content, " • *Channels:* `%d` \\(%s\\)\n", st.Channels, utils.EscapeMarkdownV2(st.ChannelLayout))
+			fmt.Fprintf(&content, i18n.Pick(lang, " • *Kanal:* `%d` \\(%s\\)\n", " • *Channels:* `%d` \\(%s\\)\n"), st.Channels, utils.EscapeMarkdownV2(st.ChannelLayout))
 			sampleRate, _ := strconv.ParseInt(st.SampleRate, 10, 64)
 			fmt.Fprintf(&content, " • *Sample Rate:* `%.1f kHz`\n", float64(sampleRate)/1000.0)
 			if st.BitRate != "" {
@@ -173,7 +174,7 @@ func (s *MediaService) FormatMediaInfo(filename string, info FFProbeOutput) stri
 
 	content.WriteString("\n━━━━━━━━━━━━━━━━━━━━━━")
 
-	return ProfessionalMessage("✨ MEDIA INFORMATION ✨", content.String())
+	return ProfessionalMessage(i18n.Pick(lang, "✨ INFO MEDIA ✨", "✨ MEDIA INFO ✨"), content.String())
 }
 
 // resolveTelegramFile returns where a file can be read: a path if the local Bot API shares its folder
@@ -234,6 +235,6 @@ func (s *BotService) GenerateScreenshotsList(inputPath string, count int) ([]str
 	return s.Media.GenerateScreenshotsList(inputPath, count)
 }
 
-func (s *BotService) FormatMediaInfo(filename string, info FFProbeOutput) string {
-	return s.Media.FormatMediaInfo(filename, info)
+func (s *BotService) FormatMediaInfo(lang, filename string, info FFProbeOutput) string {
+	return s.Media.FormatMediaInfo(lang, filename, info)
 }

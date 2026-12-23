@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 // telegramClient gives calls that move whole files more time than normal calls.
@@ -33,5 +33,5 @@ func NewBot(token, telegramAPI string) (*tgbotapi.BotAPI, error) {
 	if telegramAPI == "" {
 		telegramAPI = tgbotapi.APIEndpoint
 	}
-	return tgbotapi.NewBotAPIWithClient(token, telegramAPI, newTelegramClient())
+	return tgbotapi.NewBotAPIWithOptions(token, tgbotapi.WithAPIEndpoint(telegramAPI), tgbotapi.WithHTTPClient(newTelegramClient()))
 }

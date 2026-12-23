@@ -3,21 +3,19 @@ package domain
 import "time"
 
 type TorrentSession struct {
-	CreatedAt      time.Time
-	URL            string
-	FileName       string
-	Password       string
-	Error          string
-	Files          []TorrentFile
-	SelectedFiles  []int
-	StatusMessages []string
-	ChatID         int64
-	UserID         int64
-	MessageID      int
-	ReplyID        int
-	Zip            bool
-	Unzip          bool
-	IsFetching     bool
+	CreatedAt     time.Time
+	URL           string
+	FileName      string
+	Password      string
+	Files         []TorrentFile
+	SelectedFiles []int
+	ChatID        int64
+	UserID        int64
+	MessageID     int
+	ReplyID       int
+	Zip           bool
+	Unzip         bool
+	IsFetching    bool
 }
 
 type TorrentFile struct {

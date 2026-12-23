@@ -31,7 +31,7 @@ func TestSearchProviders_AsksAllAtTheSameTime(t *testing.T) {
 }
 
 func TestProviderKeyboard_FitsTelegram(t *testing.T) {
-	for _, row := range providerKeyboard(uuid.New().String()[:12]).InlineKeyboard {
+	for _, row := range providerKeyboard("id", uuid.New().String()[:12]).InlineKeyboard {
 		for _, button := range row {
 			if data := *button.CallbackData; len(data) > 64 || !strings.HasPrefix(data, "t_") {
 				t.Errorf("button %q", data)

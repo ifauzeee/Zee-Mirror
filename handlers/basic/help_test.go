@@ -1,10 +1,12 @@
 package basic
 
 import (
+	"zee-mirror/pkg/i18n"
+
 	"strings"
 	"testing"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func buttonData(kb tgbotapi.InlineKeyboardMarkup) string {
@@ -19,13 +21,13 @@ func buttonData(kb tgbotapi.InlineKeyboardMarkup) string {
 
 func TestHelpPage(t *testing.T) {
 	SetRegisteredCommands([]HelpCommandEntry{
-		{Name: "ping", Category: "monitor", Description: "Check it", Detail: func() string { return "details" }},
-		{Name: "users", Category: "admin", Description: "List all (users)"},
+		{Name: "ping", Category: "monitor", Description: i18n.Text{Indonesian: "Check it", English: "Check it"}, Detail: func(string) string { return "details" }},
+		{Name: "users", Category: "admin", Description: i18n.Text{Indonesian: "List all (users)", English: "List all (users)"}},
 	})
 	t.Cleanup(func() { SetRegisteredCommands(nil) })
 
 	for action, want := range map[string]struct{ text, buttons string }{
-		"monitor":   {"MONITOR", "help:cmd_ping help:main"},
+		"monitor":   {"PEMANTAUAN", "help:cmd_ping help:main"},
 		"cmd_ping":  {"details", "help:monitor"},
 		"cmd_users": {`List all \(users\)`, "help:admin"},
 		"all":       {"/ping", "help:main"},

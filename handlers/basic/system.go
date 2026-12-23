@@ -14,15 +14,17 @@ import (
 	"time"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/chart"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 func HandlePing(s *service.BotService, message *tgbotapi.Message) {
+	lang := s.GetUserLanguage(message.From.ID)
 	start := time.Now()
 
-	msg := tgbotapi.NewMessage(message.Chat.ID, "🏓 *Pinging\\.\\.\\.*")
+	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "🏓 *Mengukur\\.\\.\\.*", "🏓 *Pinging\\.\\.\\.*"))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
 	sentMsg, err := s.Send(msg)
 	if err != nil {
@@ -44,9 +46,9 @@ var (
 )
 
 // speedtest runs one test at a time: two at once would share the connection and both be wrong.
-func speedtest() (text string, download, upload float64) {
+func speedtest(lang string) (text string, download, upload float64) {
 	if !speedtestMu.TryLock() {
-		return "⏳ *Speedtest lain sedang berjalan*", 0, 0
+		return i18n.Pick(lang, "⏳ *Speedtest lain sedang berjalan*", "⏳ *Another speedtest is running*"), 0, 0
 	}
 	defer speedtestMu.Unlock()
 
@@ -54,11 +56,11 @@ func speedtest() (text string, download, upload float64) {
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "speedtest-cli", "--simple").CombinedOutput()
 	if err != nil {
-		return fmt.Sprintf("❌ *Speedtest Error*\n\n`%s`", utils.EscapeMarkdownV2Code(err.Error())), 0, 0
+		return fmt.Sprintf(i18n.Pick(lang, "❌ *Speedtest Gagal*\n\n`%s`", "❌ *Speedtest Failed*\n\n`%s`"), utils.EscapeMarkdownV2Code(err.Error())), 0, 0
 	}
 
 	var result strings.Builder
-	result.WriteString("🚀 *Speedtest Result*\n\n")
+	result.WriteString(i18n.Pick(lang, "🚀 *Hasil Speedtest*\n\n", "🚀 *Speedtest Result*\n\n"))
 	for line := range strings.Lines(strings.TrimSpace(string(output))) {
 		fmt.Fprintf(&result, "• `%s`\n", utils.EscapeMarkdownV2Code(strings.TrimSpace(line)))
 	}
@@ -72,7 +74,8 @@ func speedtest() (text string, download, upload float64) {
 }
 
 func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
-	msg := tgbotapi.NewMessage(message.Chat.ID, "🚀 *Running Speedtest\\.\\.\\.*")
+	lang := s.GetUserLanguage(message.From.ID)
+	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.Pick(lang, "🚀 *Menjalankan speedtest\\.\\.\\.*", "🚀 *Running a speedtest\\.\\.\\.*"))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
 	sentMsg, err := s.Send(msg)
 	if err != nil {
@@ -80,7 +83,7 @@ func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 	}
 
 	go func() {
-		text, download, upload := speedtest()
+		text, download, upload := speedtest(lang)
 		if download == 0 && upload == 0 {
 			s.EditMessage(message.Chat.ID, sentMsg.MessageID, text)
 			return
@@ -105,7 +108,7 @@ func HandleSystem(s *service.BotService, message *tgbotapi.Message) {
 	}
 
 	stats := s.GetSystemStats()
-	text := s.FormatSystemStats(stats)
+	text := s.FormatSystemStats(s.GetUserLanguage(message.From.ID), stats)
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -117,8 +120,8 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 		return
 	}
 
-	checks := s.PerformHealthChecks()
-	text := s.FormatHealthCheck(checks)
+	lang := s.GetUserLanguage(message.From.ID)
+	text := s.FormatHealthCheck(lang, s.PerformHealthChecks(lang))
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
@@ -127,8 +130,9 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 
 // HandleLogs sends the last lines of the log, or all of it for "/logs file".
 func HandleLogs(s *service.BotService, message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if !s.IsAdmin(message.From.ID) {
-		s.Reply(message, service.GetErrorMessage("ACCESS DENIED", "Hanya Admin yang bisa melihat logs\\."))
+		s.Reply(message, service.GetErrorMessage(i18n.Pick(lang, "AKSES DITOLAK", "ACCESS DENIED"), i18n.Pick(lang, "Hanya Admin yang bisa melihat log\\.", "Only an Admin can see the log\\.")))
 		return
 	}
 
@@ -136,7 +140,7 @@ func HandleLogs(s *service.BotService, message *tgbotapi.Message, args string) {
 	if args == "file" {
 		file := tgbotapi.NewDocument(message.Chat.ID, tgbotapi.FilePath(logPath))
 		if _, err := s.Send(file); err != nil {
-			s.Reply(message, service.GetErrorMessage("SEND ERROR", utils.EscapeMarkdownV2(fmt.Sprintf("Gagal mengirim file: %v", err))))
+			s.Reply(message, service.GetErrorMessage(i18n.Pick(lang, "GAGAL MENGIRIM", "SEND ERROR"), utils.EscapeMarkdownV2(fmt.Sprintf(i18n.Pick(lang, "Gagal mengirim file: %v", "Could not send the file: %v"), err))))
 		}
 		return
 	}
@@ -145,18 +149,18 @@ func HandleLogs(s *service.BotService, message *tgbotapi.Message, args string) {
 	if args != "" {
 		n, err := strconv.Atoi(args)
 		if err != nil || n < 1 {
-			s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/logs`, `/logs 100`, atau `/logs file`")
+			s.Reply(message, i18n.Pick(lang, "⚠️ *Format Salah*\n\nGunakan: `/logs`, `/logs 100`, atau `/logs file`", "⚠️ *Wrong Format*\n\nUsage: `/logs`, `/logs 100` or `/logs file`"))
 			return
 		}
 		lines = n
 	}
 	text, err := logTail(logPath, lines)
 	if err != nil {
-		s.Reply(message, service.GetErrorMessage("READ ERROR", utils.EscapeMarkdownV2(fmt.Sprintf("Gagal membaca log: %v", err))))
+		s.Reply(message, service.GetErrorMessage(i18n.Pick(lang, "GAGAL MEMBACA", "READ ERROR"), utils.EscapeMarkdownV2(fmt.Sprintf(i18n.Pick(lang, "Gagal membaca log: %v", "Could not read the log: %v"), err))))
 		return
 	}
 	if text == "" {
-		s.Reply(message, "Log masih kosong\\.")
+		s.Reply(message, i18n.Pick(lang, "Log masih kosong\\.", "The log is still empty\\."))
 		return
 	}
 	s.Reply(message, "```\n"+utils.EscapeMarkdownV2Code(text)+"\n```")

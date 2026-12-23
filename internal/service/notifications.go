@@ -6,9 +6,10 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+	"zee-mirror/pkg/i18n"
 	"zee-mirror/pkg/utils"
 
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	tgbotapi "github.com/OvyFlash/telegram-bot-api"
 )
 
 const (
@@ -51,17 +52,9 @@ func (n *NotificationService) SendAlert(alertType, title, message string) {
 		return
 	}
 
-	text := fmt.Sprintf(`🚨 *ALERT: %s*
-
-%s %s
-
-📝 *Details:*
-%s
-
-⏰ *Time:* %s`,
+	text := fmt.Sprintf("🚨 *%s* %s\n\n%s\n\n⏰ %s",
 		utils.EscapeMarkdownV2(title),
 		alertType,
-		utils.EscapeMarkdownV2(title),
 		utils.EscapeMarkdownV2(message),
 		utils.EscapeMarkdownV2(time.Now().Format("02 Jan 2006 15:04:05")),
 	)
@@ -84,23 +77,24 @@ func (n *NotificationService) due(alert string) bool {
 	return true
 }
 
-func (n *NotificationService) AlertDiskUsage(usage float64, path string) {
+func (n *NotificationService) AlertDiskUsage(lang string, usage float64, path string) {
 	if usage < alertThreshold || !n.due("disk") {
 		return
 	}
-	n.SendAlert("💾", "High Disk Usage", fmt.Sprintf("Disk usage at %.1f%% on %s\n\nPlease free up some space to prevent download failures.", usage, path))
+	n.SendAlert("💾", i18n.Pick(lang, "Disk Hampir Penuh", "Disk Almost Full"), fmt.Sprintf(i18n.Pick(lang, "Disk terpakai %.1f%% di %s\n\nKosongkan sebagian ruang supaya download tidak gagal.", "Disk usage is %.1f%% on %s\n\nFree up some space so that downloads do not fail."), usage, path))
 }
 
-func (n *NotificationService) AlertMemoryUsage(usage float64) {
+func (n *NotificationService) AlertMemoryUsage(lang string, usage float64) {
 	if usage < alertThreshold || !n.due("memory") {
 		return
 	}
-	n.SendAlert("🖥️", "System Health Warning", fmt.Sprintf("Memory usage at %.1f%%", usage))
+	n.SendAlert("🖥️", i18n.Pick(lang, "Memori Hampir Penuh", "Memory Almost Full"), fmt.Sprintf(i18n.Pick(lang, "Memori terpakai %.1f%%", "Memory usage is %.1f%%"), usage))
 }
 
 func (s *BotService) HandleSetAlertChannel(message *tgbotapi.Message, args string) {
+	lang := s.GetUserLanguage(message.From.ID)
 	if message.From.ID != s.Config.OwnerID {
-		s.Reply(message, "❌ *Akses Ditolak*\nHanya Owner yang bisa menggunakan perintah ini\\.")
+		s.Reply(message, i18n.Pick(lang, "❌ *Akses Ditolak*\nHanya Owner yang bisa menggunakan perintah ini\\.", "❌ *Access Denied*\nOnly the Owner can use this command\\."))
 		return
 	}
 
@@ -115,12 +109,12 @@ func (s *BotService) HandleSetAlertChannel(message *tgbotapi.Message, args strin
 
 	if err := s.DB.Set(context.Background(), "alert_channel_id", fmt.Sprintf("%d", channelID)); err != nil {
 		slog.Error("Failed to save the alert channel", "error", err)
-		s.Reply(message, "❌ *Gagal menyimpan channel\\.* Coba lagi\\.")
+		s.Reply(message, i18n.Pick(lang, "❌ *Gagal menyimpan channel\\.* Coba lagi\\.", "❌ *Could not save the channel\\.* Please try again\\."))
 		return
 	}
 	if s.Notifications != nil {
 		s.Notifications.SetAlertChannel(channelID)
 	}
 
-	s.Reply(message, fmt.Sprintf("✅ *Alert Channel Set*\n\nChannel ID: `%d`\n\nSemua alert akan dikirim ke channel ini\\.", channelID))
+	s.Reply(message, fmt.Sprintf(i18n.Pick(lang, "✅ *Channel Peringatan Disimpan*\n\nID Channel: `%d`\n\nSemua peringatan akan dikirim ke channel ini\\.", "✅ *Alert Channel Saved*\n\nChannel ID: `%d`\n\nAll alerts are sent to this channel\\."), channelID))
 }
