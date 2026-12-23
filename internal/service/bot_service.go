@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"zee-mirror/internal/config"
@@ -118,33 +121,71 @@ func NewBotService(bot *tgbotapi.BotAPI, cfg *config.Config, db repository.FullR
 	}
 	s.Notifications = NewNotificationService(bot, alertChannelID, cfg.OwnerID)
 
-	_ = db.Upsert(ctx, domain.User{
-		ID:                cfg.OwnerID,
-		Username:          "Owner",
-		Role:              "owner",
-		CreatedAt:         time.Now(),
-		MaxDailyTasks:     -1,
-		MaxDailyBandwidth: -1,
-		IsActive:          true,
-	})
-
-	for _, id := range cfg.AuthorizedUsers {
-		_ = db.Upsert(ctx, domain.User{
-			ID:                id,
-			Username:          "Authorized User",
-			Role:              "authorized",
-			CreatedAt:         time.Now(),
-			MaxDailyTasks:     cfg.DefaultMaxDailyTasks,
-			MaxDailyBandwidth: cfg.DefaultMaxDailyBandwidth,
-			IsActive:          true,
-		})
-	}
+	s.seedUsers(ctx)
 
 	go s.startDiskCleanupWorker()
 	go s.startDatabaseCleanupWorker()
 	s.StartResourceMonitor()
 
 	return s
+}
+
+const appliedAuthorizedUsersKey = "applied_authorized_users"
+
+// seedUsers grants access to IDs newly added to AUTHORIZED_USERS. IDs applied on an
+// earlier start are skipped, so changes made through the bot survive a restart.
+func (s *BotService) seedUsers(ctx context.Context) {
+	if err := s.grantRole(ctx, s.Config.OwnerID, "Owner", RoleOwner, -1, -1); err != nil {
+		slog.Error("Failed to seed owner", "error", err)
+	}
+
+	applied, err := s.DB.Get(ctx, appliedAuthorizedUsersKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		slog.Error("Failed to load applied authorized users, skipping seed", "error", err)
+		return
+	}
+	known := strings.Split(applied, ",")
+
+	var done []string
+	for _, id := range s.Config.AuthorizedUsers {
+		idStr := strconv.FormatInt(id, 10)
+		if !slices.Contains(known, idStr) && id != s.Config.OwnerID {
+			if err := s.grantRole(ctx, id, "Authorized User", RoleAuthorized, s.Config.DefaultMaxDailyTasks, s.Config.DefaultMaxDailyBandwidth); err != nil {
+				slog.Error("Failed to seed authorized user", "error", err, "userID", id)
+				continue
+			}
+		}
+		done = append(done, idStr)
+	}
+
+	if list := strings.Join(done, ","); list != applied {
+		if err := s.DB.Set(ctx, appliedAuthorizedUsersKey, list); err != nil {
+			slog.Error("Failed to save applied authorized users", "error", err)
+		}
+	}
+}
+
+func (s *BotService) grantRole(ctx context.Context, id int64, username, role string, maxTasks int, maxBandwidth int64) error {
+	existing, err := s.DB.GetByID(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return s.DB.Upsert(ctx, domain.User{
+			ID:                id,
+			Username:          username,
+			Role:              role,
+			Language:          "id",
+			CreatedAt:         time.Now(),
+			MaxDailyTasks:     maxTasks,
+			MaxDailyBandwidth: maxBandwidth,
+			IsActive:          true,
+		})
+	}
+	if err != nil {
+		return err
+	}
+	if existing.Role == role || (role == RoleAuthorized && existing.Role == RoleAdmin) {
+		return nil
+	}
+	return s.DB.SetRole(ctx, id, role)
 }
 
 func (s *BotService) Shutdown() {

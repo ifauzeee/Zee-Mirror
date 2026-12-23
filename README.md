@@ -347,7 +347,7 @@ All configuration is managed through environment variables in the `.env` file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AUTHORIZED_USERS` | — | Comma-separated list of Telegram User IDs allowed to use the bot (in addition to the owner) |
+| `AUTHORIZED_USERS` | — | Comma-separated list of Telegram User IDs allowed to use the bot (in addition to the owner). Applied once when an ID is added; later changes made through the bot are kept |
 | `MAX_CONCURRENT_DOWNLOADS` | `3` | Maximum number of downloads running simultaneously. Increase for faster servers |
 | `STOP_DUPLICATE` | `false` | When `true`, prevents downloading the same URL if it's already being processed |
 | `DEFAULT_MAX_DAILY_TASKS` | `-1` | Maximum tasks per user per day. `-1` = unlimited |
