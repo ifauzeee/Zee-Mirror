@@ -8,7 +8,7 @@
 
 <br>
 
-[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev)
+[![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
 [![SQLite](https://img.shields.io/badge/SQLite-Embedded-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://sqlite.org)
 [![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-E6522C?style=for-the-badge&logo=prometheus&logoColor=white)](https://prometheus.io)
@@ -105,7 +105,7 @@ Google Drive, OneDrive, Mega, S3, Dropbox, and **40+ cloud providers** via rclon
 ## 🛠️ Tech Stack
 
 <details open>
-<summary><b>🔧 Backend — Go 1.26+</b></summary>
+<summary><b>🔧 Backend — Go 1.27+</b></summary>
 <br>
 
 | Package | Purpose |
@@ -269,7 +269,7 @@ docker compose down && docker compose up -d --build
 <br>
 
 **System Requirements:**
-- Go 1.26+
+- Go 1.27+
 - aria2c, yt-dlp, rclone, ffmpeg, 7zz installed on the system
 - SQLite (built into Go driver, no separate install needed)
 
@@ -826,7 +826,7 @@ Zee-Mirror/
 ├── docker-compose.yml                 # telegram-bot-api + zee-mirror services
 ├── Taskfile.yml                       # Dev task runner (build/test/lint/security)
 ├── .golangci.yml                      # GolangCI-Lint configuration
-└── go.mod                             # Go module definition (Go 1.26.12)
+└── go.mod                             # Go module definition (Go 1.27.5)
 ```
 
 </details>
@@ -928,7 +928,7 @@ docker compose up -d
 <br>
 
 **System Requirements:**
-- Go 1.26+
+- Go 1.27+
 - [Task](https://taskfile.dev) (task runner)
 - aria2c, yt-dlp, rclone, ffmpeg, 7zz installed locally
 

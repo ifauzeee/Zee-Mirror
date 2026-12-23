@@ -125,10 +125,11 @@ func terminate(cmd *exec.Cmd, exited <-chan error) {
 		_ = cmd.Process.Kill()
 	}
 	select {
-	case <-exited:
+	case err := <-exited:
+		slog.Info("aria2c stopped", "error", err)
 	case <-time.After(10 * time.Second):
 		_ = cmd.Process.Kill()
-		<-exited
+		slog.Warn("aria2c had to be killed", "error", <-exited)
 	}
 }
 
