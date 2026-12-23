@@ -1,6 +1,6 @@
 module zee-mirror
 
-go 1.26.12
+go 1.27.5
 
 require (
 	github.com/OvyFlash/telegram-bot-api v0.0.0-20261109145030-db575b9b8ee0
