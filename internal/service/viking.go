@@ -54,7 +54,7 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 	if message.ReplyToMessage != nil {
 		fileID, _, _ := s.ExtractFileFromReply(message.ReplyToMessage)
 		if fileID != "" {
-			s.reply(message, "❌ *Error*\n\nReply file untuk Viking belum disupport saat ini (hanya URL).")
+			s.Reply(message, "❌ *Error*\n\nReply file untuk Viking belum disupport saat ini (hanya URL).")
 			return
 		}
 	}
@@ -103,7 +103,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 	info, err := os.Stat(filePath)
 	if err != nil {
-		return fmt.Errorf("%w: failed to stat file: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to stat file: %w", domain.ErrStorage, err)
 	}
 
 	fileSize := info.Size()
@@ -114,7 +114,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 	slog.Info("Initiating Viking upload", "taskID", task.ID, "size", fileSize)
 	initResp, err := s.vikingGetUploadURL(task.Ctx, fileSize)
 	if err != nil {
-		return fmt.Errorf("%w: failed to get upload url: %v", domain.ErrExternal, err)
+		return fmt.Errorf("%w: failed to get upload url: %w", domain.ErrExternal, err)
 	}
 
 	if initResp.NumberParts < 1 || len(initResp.URLs) != initResp.NumberParts {
@@ -123,7 +123,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 	file, err := os.Open(filePath)
 	if err != nil {
-		return fmt.Errorf("%w: failed to open file: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to open file: %w", domain.ErrStorage, err)
 	}
 	defer file.Close()
 
@@ -156,7 +156,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 			etag, errUpload := s.vikingUploadPart(task.Ctx, pURL, sectionReader, size)
 			if errUpload != nil {
-				errChan <- fmt.Errorf("%w: part %d failed: %v", domain.ErrExternal, pNum+1, errUpload)
+				errChan <- fmt.Errorf("%w: part %d failed: %w", domain.ErrExternal, pNum+1, errUpload)
 				return
 			}
 			partsETags[pNum] = etag
@@ -186,7 +186,7 @@ func (s *BotService) UploadToViking(task *Task) error {
 
 	completeResp, err := s.vikingCompleteUpload(task.Ctx, initResp.Key, initResp.UploadID, partsETags, task.FileName, s.Config.VikingUserHash)
 	if err != nil {
-		return fmt.Errorf("%w: failed to complete upload: %v", domain.ErrExternal, err)
+		return fmt.Errorf("%w: failed to complete upload: %w", domain.ErrExternal, err)
 	}
 
 	task.Update(func() {
@@ -319,7 +319,7 @@ func (s *BotService) vikingCompleteUpload(ctx context.Context, key, uploadID str
 
 	var res VikingCompleteResponse
 	if err := json.Unmarshal(responseBody, &res); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %v | body: %s", err, string(responseBody))
+		return nil, fmt.Errorf("failed to decode response: %w | body: %s", err, string(responseBody))
 	}
 
 	return &res, nil

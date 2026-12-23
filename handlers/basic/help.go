@@ -4,291 +4,91 @@ import (
 	"log/slog"
 	"strings"
 	"zee-mirror/internal/service"
+	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
+// helpCategories has every category a command can be registered with, in menu order.
+var helpCategories = []struct{ key, label, title string }{
+	{"download", "Download", "📥 DOWNLOAD"},
+	{"monitor", "Monitor", "📊 MONITOR & SYSTEM"},
+	{"files", "Files", "📁 STORAGE & FILES"},
+	{"media", "Media", "🎞️ MEDIA TOOLS"},
+	{"task", "Task", "📋 TASK MANAGEMENT"},
+	{"storage", "Storage", "💾 STORAGE"},
+	{"admin", "Admin", "👑 ADMINISTRATION"},
+	{"general", "Umum", "🛠️ GENERAL"},
+}
+
 func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
 	_, action, _ := strings.Cut(callback.Data, ":")
-	if action == "" {
-		action = "main"
-	}
-	action = normalizeHelpAction(action)
-
-	if handleDownloadHelp(s, callback, action) {
-		return
-	}
-	if handleMonitorHelp(s, callback, action) {
-		return
-	}
-	if handleFilesHelp(s, callback, action) {
-		return
-	}
-	if handleMediaHelp(s, callback, action) {
-		return
-	}
-	if handleTaskHelp(s, callback, action) {
-		return
-	}
-	if handleStorageHelp(s, callback, action) {
-		return
-	}
-	if handleAdminHelp(s, callback, action) {
-		return
-	}
-	if handleRecoveryHelp(s, callback, action) {
-		return
-	}
-
-	var text string
-
-	switch action {
-	case "main":
-		lang := s.GetUserLanguage(callback.From.ID)
-		text = service.GetHelpMainText(lang)
-
-	case "settings":
-		text = GetHelpSettings()
-
-	case "all":
-		text = getHelpAllCommands()
-
-	case CmdClose:
-		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
-		_, _ = s.Bot.Request(deleteMsg)
+	if action == CmdClose {
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID))
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
 		return
-
-	default:
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
-		return
 	}
 
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-}
-
-func normalizeHelpAction(action string) string {
-	switch action {
-	case "cat_download", "sub_dl_general", "sub_dl_video", "sub_dl_torrent", "sub_dl_adv":
-		return "download"
-	case "cat_monitor":
-		return "monitor"
-	case "cat_files":
-		return "files"
-	case "cat_media":
-		return "media"
-	case "cat_task":
-		return "task"
-	case "cat_storage":
-		return "storage"
-	case "cat_admin":
-		return "admin"
-	case "cat_recovery":
-		return "recovery"
-	case "cat_settings", "cmd_lang":
-		return "settings"
-	default:
-		return action
-	}
-}
-
-func sendHelpMessage(s *service.BotService, callback *tgbotapi.CallbackQuery, text string, kb tgbotapi.InlineKeyboardMarkup) {
+	text, kb := helpPage(s.GetUserLanguage(callback.From.ID), action)
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &kb
-	_, err := s.Send(editMsg)
-	if err != nil {
+	answer := ""
+	if _, err := s.Send(editMsg); err != nil {
 		slog.Error("Error editing help message", "error", err)
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Error loading menu"))
-	} else {
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
+		answer = "❌ Error loading menu"
 	}
+	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer))
 }
 
-func handleDownloadHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
+// helpPage builds the page of a help button: a category lists its commands, a command shows its details and
+// anything else is the main menu.
+func helpPage(lang, action string) (string, tgbotapi.InlineKeyboardMarkup) {
+	btn := tgbotapi.NewInlineKeyboardButtonData
+	back := tgbotapi.NewInlineKeyboardRow(btn("Kembali", "help:main"))
 
-	switch action {
-	case "download":
-		text = service.ProfessionalMessage("📥 DOWNLOAD", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_mirror":
-		text = GetHelpMirror()
-	case "cmd_leech":
-		text = GetHelpLeech()
-	case "cmd_ytdlp":
-		text = GetHelpYTDLP()
-	case "cmd_ytdlpleech":
-		text = GetHelpYTDLPLeech()
-	case "cmd_viking":
-		text = GetHelpViking()
-	case "cmd_torrent":
-		text = GetHelpTorrent()
-	case "cmd_clone":
-		text = GetHelpClone()
-	case "cmd_batch":
-		text = GetHelpBatch()
-	case "cmd_search":
-		text = GetHelpSearch()
-	default:
-		return false
+	if action == "all" {
+		return GenerateAllCommandsHelp(registeredCommands), tgbotapi.NewInlineKeyboardMarkup(back)
 	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
+	for _, cat := range helpCategories {
+		if cat.key != action {
+			continue
+		}
+		var buttons []tgbotapi.InlineKeyboardButton
+		for _, cmd := range registeredCommands {
+			if cmd.Category == cat.key {
+				buttons = append(buttons, btn("/"+cmd.Name, "help:cmd_"+cmd.Name))
+			}
+		}
+		return service.ProfessionalMessage(cat.title, "Pilih command untuk melihat detail lengkap:"),
+			tgbotapi.NewInlineKeyboardMarkup(append(helpRows(buttons, 3), back)...)
+	}
+	if name, ok := strings.CutPrefix(action, "cmd_"); ok {
+		for _, cmd := range registeredCommands {
+			if cmd.Name != name {
+				continue
+			}
+			text := service.ProfessionalMessage("/"+cmd.Name, utils.EscapeMarkdownV2(cmd.Description))
+			if cmd.Detail != nil {
+				text = cmd.Detail()
+			}
+			return text, tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(btn("Kembali", "help:"+cmd.Category)))
+		}
+	}
+
+	var buttons []tgbotapi.InlineKeyboardButton
+	for _, cat := range helpCategories {
+		buttons = append(buttons, btn(cat.label, "help:"+cat.key))
+	}
+	rows := append(helpRows(buttons, 2),
+		tgbotapi.NewInlineKeyboardRow(btn("Semua command", "help:all"), btn("Tutup", "help:"+CmdClose)))
+	return service.GetHelpMainText(lang), tgbotapi.NewInlineKeyboardMarkup(rows...)
 }
 
-func handleMonitorHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "monitor":
-		text = service.ProfessionalMessage("📊 MONITOR", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_status":
-		text = GetHelpStatus()
-	case "cmd_stats":
-		text = GetHelpStats()
-	case "cmd_system":
-		text = GetHelpSystem()
-	case "cmd_health":
-		text = GetHelpHealth()
-	case "cmd_logs":
-		text = GetHelpLogs()
-	case "cmd_ping":
-		text = GetHelpPing()
-	case "cmd_speed":
-		text = GetHelpSpeed()
-	default:
-		return false
+func helpRows(btns []tgbotapi.InlineKeyboardButton, perRow int) [][]tgbotapi.InlineKeyboardButton {
+	var rows [][]tgbotapi.InlineKeyboardButton
+	for i := 0; i < len(btns); i += perRow {
+		rows = append(rows, btns[i:min(i+perRow, len(btns))])
 	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleFilesHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "files":
-		text = service.ProfessionalMessage("📁 FILES", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_ls":
-		text = GetHelpLs()
-	case "cmd_mkdir":
-		text = GetHelpMkdir()
-	case "cmd_rm":
-		text = GetHelpRm()
-	case "cmd_mv":
-		text = GetHelpMv()
-	case "cmd_share":
-		text = GetHelpShare()
-	case "cmd_find":
-		text = GetHelpFind()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleMediaHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "media":
-		text = service.ProfessionalMessage("🎵 MEDIA", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_extractaudio":
-		text = GetHelpExtractAudio()
-	case "cmd_compress":
-		text = GetHelpCompress()
-	case "cmd_thumbnail":
-		text = GetHelpThumbnail()
-	case "cmd_screenshots":
-		text = GetHelpScreenshots()
-	case "cmd_subtitle":
-		text = GetHelpSubtitle()
-	case "cmd_hardsub":
-		text = GetHelpHardsub()
-	case "cmd_rescale":
-		text = GetHelpRescale()
-	case "cmd_convert":
-		text = GetHelpConvert()
-	case "cmd_mediainfo":
-		text = GetHelpMediaInfo()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleTaskHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "task":
-		text = service.ProfessionalMessage("📋 TASK", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_cancel":
-		text = GetHelpCancel()
-	case "cmd_cancelall":
-		text = GetHelpCancelAll()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleStorageHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "storage":
-		text = service.ProfessionalMessage("💾 STORAGE", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_storages":
-		text = GetHelpStorages()
-	case "cmd_setstorage":
-		text = GetHelpSetStorage()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleAdminHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "admin":
-		text = service.ProfessionalMessage("👑 ADMIN", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_authorize":
-		text = GetHelpAuthorize()
-	case "cmd_unauthorize":
-		text = GetHelpUnauthorize()
-	case "cmd_users":
-		text = GetHelpUsers()
-	case "cmd_setalertchannel":
-		text = GetHelpSetAlertChannel()
-	case "cmd_setlogchannel":
-		text = GetHelpSetLogChannel()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
-}
-
-func handleRecoveryHelp(s *service.BotService, callback *tgbotapi.CallbackQuery, action string) bool {
-	var text string
-
-	switch action {
-	case "recovery":
-		text = service.ProfessionalMessage("🔧 RECOVERY", "Pilih command untuk melihat detail lengkap:")
-	case "cmd_recover":
-		text = GetHelpRecover()
-	case "cmd_recoverystatus":
-		text = GetHelpRecoveryStatus()
-	default:
-		return false
-	}
-	sendHelpMessage(s, callback, text, service.HelpKeyboard(action))
-	return true
+	return rows
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"zee-mirror/internal/domain"
@@ -60,8 +61,10 @@ func (s *BotService) withDiskSpace(ctx context.Context, work func(context.Contex
 		return err
 	}
 	ctx, stop := context.WithCancelCause(ctx)
+	var watcher sync.WaitGroup
+	defer watcher.Wait()
 	defer stop(nil)
-	go func() {
+	watcher.Go(func() {
 		ticker := time.NewTicker(diskCheckEvery)
 		defer ticker.Stop()
 		for {
@@ -74,7 +77,7 @@ func (s *BotService) withDiskSpace(ctx context.Context, work func(context.Contex
 				}
 			}
 		}
-	}()
+	})
 
 	err := work(ctx, stop)
 	if cause := context.Cause(ctx); err != nil && errors.Is(cause, errDiskFull) {

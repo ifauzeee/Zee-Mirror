@@ -32,6 +32,7 @@ func setupRoutes(r *router.Router) {
 			Description: cmd.Description,
 			Category:    cmd.Category,
 			Emoji:       cmd.Emoji,
+			Detail:      cmd.DetailedFn,
 		})
 	}
 	basic.SetRegisteredCommands(helpCommands)
@@ -96,6 +97,7 @@ func setupBasicRoutes(r *router.Router) {
 		Name: "lang", Aliases: []string{"language"},
 		Description: "Set language preference",
 		Category:    "general", Emoji: "🌐",
+		DetailedFn: basic.GetHelpLang,
 	}, func(s *service.BotService, m *tgbotapi.Message) {
 		s.HandleLanguage(m)
 	})
@@ -103,6 +105,7 @@ func setupBasicRoutes(r *router.Router) {
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name: "schedule", Description: "Schedule a task",
 		Category: "general", Emoji: "📅",
+		DetailedFn: basic.GetHelpSchedule,
 	}, func(s *service.BotService, m *tgbotapi.Message) {
 		basic.HandleSchedule(s, m, m.CommandArguments())
 	})
@@ -242,24 +245,28 @@ func setupAdminRoutes(r *router.Router) {
 		Name:        "removeuser",
 		Description: "Remove user from database",
 		Category:    "admin", Emoji: "🗑️",
+		DetailedFn: basic.GetHelpRemoveUser,
 	}, func(s *service.BotService, m *tgbotapi.Message) { admin.RemoveUserHandler(s, m, m.CommandArguments()) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name:        "setrole",
 		Description: "Set user role",
 		Category:    "admin", Emoji: "👤",
+		DetailedFn: basic.GetHelpSetRole,
 	}, func(s *service.BotService, m *tgbotapi.Message) { admin.SetRoleHandler(s, m, m.CommandArguments()) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name:        "setlimit",
 		Description: "Set user download limit",
 		Category:    "admin", Emoji: "📏",
+		DetailedFn: basic.GetHelpSetLimit,
 	}, func(s *service.BotService, m *tgbotapi.Message) { admin.SetLimitHandler(s, m, m.CommandArguments()) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name:        "setexpire",
 		Description: "Set user access expiry",
 		Category:    "admin", Emoji: "⏰",
+		DetailedFn: basic.GetHelpSetExpire,
 	}, func(s *service.BotService, m *tgbotapi.Message) { admin.SetExpireHandler(s, m, m.CommandArguments()) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
@@ -297,30 +304,13 @@ func setupAdminRoutes(r *router.Router) {
 		Description: "View bot logs",
 		Category:    "monitor", Emoji: "📜",
 		DetailedFn: basic.GetHelpLogs,
-	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleLogs(s, m) })
-
-	r.RegisterCommandWithInfo(router.CommandInfo{
-		Name:        "recover",
-		Description: "Recover incomplete tasks",
-		Category:    "recovery", Emoji: "🔄",
-		DetailedFn: basic.GetHelpRecover,
-	}, func(s *service.BotService, m *tgbotapi.Message) {
-		s.HandleRecover(m)
-	})
-
-	r.RegisterCommandWithInfo(router.CommandInfo{
-		Name:        "recoverystatus",
-		Description: "View recovery statistics",
-		Category:    "recovery", Emoji: "📊",
-		DetailedFn: basic.GetHelpRecoveryStatus,
-	}, func(s *service.BotService, m *tgbotapi.Message) {
-		s.HandleRecoveryStatus(m)
-	})
+	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleLogs(s, m, m.CommandArguments()) })
 
 	r.RegisterCommandWithInfo(router.CommandInfo{
 		Name:        "join",
 		Description: "Join Telegram channel via userbot",
 		Category:    "general", Emoji: "📢",
+		DetailedFn: basic.GetHelpJoin,
 	}, func(s *service.BotService, m *tgbotapi.Message) { basic.HandleJoin(s, m, m.CommandArguments()) })
 }
 

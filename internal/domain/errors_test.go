@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -224,6 +225,18 @@ func TestExternalError(t *testing.T) {
 		err := &domain.ExternalError{Tool: "aria2", Err: errors.New("test")}
 		assert.ErrorIs(t, err, domain.ErrExternal)
 	})
+}
+
+func TestErrorsKeepTheirCause(t *testing.T) {
+	for _, err := range []error{
+		&domain.NetworkError{Err: context.Canceled},
+		&domain.StorageError{Err: context.Canceled},
+		&domain.QuotaError{Err: context.Canceled},
+		&domain.ExternalError{Err: context.Canceled},
+		domain.CategorizeError(fmt.Errorf("rclone: connection: %w", context.Canceled)),
+	} {
+		assert.ErrorIs(t, err, context.Canceled)
+	}
 }
 
 func TestNetworkError(t *testing.T) {

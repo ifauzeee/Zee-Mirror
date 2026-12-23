@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,75 +93,40 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 	}
 	s.Settings.Mu.Unlock()
 
+	answer := ""
+	var err error
 	switch action {
 	case "auto_delete":
-		s.Settings.Mu.Lock()
-		s.Settings.AutoDeleteMessages = !s.Settings.AutoDeleteMessages
-		status := s.Settings.AutoDeleteMessages
-		s.Settings.Mu.Unlock()
-
-		_ = s.DB.Set(ctx, "auto_delete_messages", fmt.Sprintf("%v", status))
-
-		if status {
-			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "✅ Auto Delete: ON"))
-		} else {
-			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Auto Delete: OFF"))
+		s.Settings.Mu.RLock()
+		on := !s.Settings.AutoDeleteMessages
+		s.Settings.Mu.RUnlock()
+		answer = "❌ Auto Delete: OFF"
+		if on {
+			answer = "✅ Auto Delete: ON"
 		}
+		err = s.saveSetting(ctx, "auto_delete_messages", strconv.FormatBool(on), func() { s.Settings.AutoDeleteMessages = on })
 
-	case "default_mirror":
-		s.Settings.Mu.Lock()
-		s.Settings.DefaultMode = string(TypeMirror)
-		s.Settings.Mu.Unlock()
-		_ = s.DB.Set(ctx, "default_mode", string(TypeMirror))
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📥 Default: Mirror"))
+	case "default_mirror", "default_leech":
+		mode := strings.TrimPrefix(action, "default_")
+		answer = "Default: " + mode
+		err = s.saveSetting(ctx, "default_mode", mode, func() { s.Settings.DefaultMode = mode })
 
-	case "default_leech":
-		s.Settings.Mu.Lock()
-		s.Settings.DefaultMode = string(TypeLeech)
-		s.Settings.Mu.Unlock()
-		_ = s.DB.Set(ctx, "default_mode", string(TypeLeech))
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔗 Default: Leech"))
+	case "quality_720", "quality_1080", "quality_2160":
+		quality := strings.TrimPrefix(action, "quality_") + "p"
+		answer = "📺 Quality: " + quality
+		err = s.saveSetting(ctx, "ytdlp_quality", quality, func() { s.Settings.YTDLPQuality = quality })
 
-	case "quality_720":
-		s.Settings.Mu.Lock()
-		s.Settings.YTDLPQuality = "720p"
-		s.Settings.Mu.Unlock()
-		_ = s.DB.Set(ctx, "ytdlp_quality", "720p")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📺 Quality: 720p"))
-
-	case "quality_1080":
-		s.Settings.Mu.Lock()
-		s.Settings.YTDLPQuality = "1080p"
-		s.Settings.Mu.Unlock()
-		_ = s.DB.Set(ctx, "ytdlp_quality", "1080p")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📺 Quality: 1080p"))
-
-	case "quality_2160":
-		s.Settings.Mu.Lock()
-		s.Settings.YTDLPQuality = "2160p"
-		s.Settings.Mu.Unlock()
-		_ = s.DB.Set(ctx, "ytdlp_quality", "2160p")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📺 Quality: 4K (2160p)"))
-
-	case "lang_id":
-		_ = s.DB.SetLanguage(ctx, callback.From.ID, "id")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🇮🇩 Bahasa: Indonesia"))
-
-	case "lang_en":
-		_ = s.DB.SetLanguage(ctx, callback.From.ID, "en")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🇺🇸 Language: English"))
-
-	case "lang_ja":
-		_ = s.DB.SetLanguage(ctx, callback.From.ID, "ja")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🇯🇵 言語: 日本語"))
-
-	case "lang_zh":
-		_ = s.DB.SetLanguage(ctx, callback.From.ID, "zh")
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🇨🇳 语言: 简体中文"))
-
-	default:
-		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
+	case "lang_id", "lang_en", "lang_ja", "lang_zh":
+		lang := strings.TrimPrefix(action, "lang_")
+		flag, name := languageLabel(lang)
+		answer = flag + " " + name
+		err = s.DB.SetLanguage(ctx, callback.From.ID, lang)
 	}
+	if err != nil {
+		slog.Error("Failed to save a setting", "error", err, "setting", action)
+		answer = "❌ Gagal menyimpan, coba lagi"
+	}
+	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, answer))
 
 	text := s.formatSettingsMessage(callback.From.ID)
 	keyboard := s.getSettingsKeyboard(callback.From.ID)
@@ -168,6 +135,30 @@ func (s *BotService) HandleSettingsCallback(callback *tgbotapi.CallbackQuery, pa
 	editMsg.ParseMode = MarkdownV2
 	editMsg.ReplyMarkup = &keyboard
 	_, _ = s.Send(editMsg)
+}
+
+// saveSetting applies a setting only once it is stored, so that a restart does not undo it.
+func (s *BotService) saveSetting(ctx context.Context, key, value string, apply func()) error {
+	if err := s.DB.Set(ctx, key, value); err != nil {
+		return err
+	}
+	s.Settings.Mu.Lock()
+	defer s.Settings.Mu.Unlock()
+	apply()
+	return nil
+}
+
+func languageLabel(lang string) (flag, name string) {
+	switch lang {
+	case "en":
+		return "🇺🇸", "English"
+	case "ja":
+		return "🇯🇵", "日本語"
+	case "zh":
+		return "🇨🇳", "简体中文"
+	default:
+		return "🇮🇩", "Indonesia"
+	}
 }
 
 func (s *BotService) formatSettingsMessage(userID int64) string {
@@ -186,19 +177,7 @@ func (s *BotService) formatSettingsMessage(userID int64) string {
 		defaultModeEmoji = "🔗"
 	}
 
-	langFlag := "🇮🇩"
-	langName := "Indonesia"
-	switch lang {
-	case "en":
-		langFlag = "🇺🇸"
-		langName = "English"
-	case "ja":
-		langFlag = "🇯🇵"
-		langName = "日本語"
-	case "zh":
-		langFlag = "🇨🇳"
-		langName = "简体中文"
-	}
+	langFlag, langName := languageLabel(lang)
 
 	cookiesStatus := i18n.T(lang, "settings_cookies_missing")
 	if _, err := os.Stat(filepath.Join(s.Config.ConfigDir, "cookies.txt")); err == nil {

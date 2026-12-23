@@ -7,14 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"zee-mirror/internal/domain"
-	apperrors "zee-mirror/internal/errors"
 	"zee-mirror/internal/uploader"
 	"zee-mirror/pkg/utils"
 
@@ -42,34 +39,28 @@ type BatchTask struct {
 	Progress    float64
 	Completed   int
 	Failed      int
-	Priority    int
 }
 
 type BatchManager struct {
-	Batches       map[string]*BatchTask
-	PriorityQueue []*BatchTask
-	Mu            sync.RWMutex
+	Batches map[string]*BatchTask
+	Mu      sync.RWMutex
 }
 
 func NewBatchManager() *BatchManager {
-	return &BatchManager{
-		Batches:       make(map[string]*BatchTask),
-		PriorityQueue: make([]*BatchTask, 0),
-	}
+	return &BatchManager{Batches: make(map[string]*BatchTask)}
 }
 
 type BatchOptions struct {
 	Name     string
 	Password string
 	URLs     []string
-	Priority int
 	ZipAll   bool
 }
 
 // parseBatchArguments reads "-name My files -z" from any line and one URL per line. A name reaches to the
 // next option or the end of its line.
 func parseBatchArguments(args string) *BatchOptions {
-	options := &BatchOptions{Priority: 5}
+	options := &BatchOptions{}
 
 	for line := range strings.Lines(args) {
 		words := strings.Fields(line)
@@ -90,11 +81,6 @@ func parseBatchArguments(args string) *BatchOptions {
 				options.ZipAll = true
 			case word == "-p":
 				options.Password = value
-				i++
-			case word == "-priority":
-				if priority, err := strconv.Atoi(value); err == nil {
-					options.Priority = max(1, min(priority, 10))
-				}
 				i++
 			case utils.IsValidURL(word):
 				options.URLs = append(options.URLs, word)
@@ -160,7 +146,7 @@ func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
 
 	go s.processBatchTask(batch)
 
-	slog.Info("Batch task created", "batchID", batch.ID, "count", len(options.URLs), "priority", options.Priority)
+	slog.Info("Batch task created", "batchID", batch.ID, "count", len(options.URLs))
 }
 
 // createBatchedTasks starts one normal task per URL and returns "URL: reason" for those it could not start.
@@ -170,7 +156,7 @@ func (s *BotService) createBatchedTasks(message *tgbotapi.Message, urls []string
 			Type: TypeMirror, URL: url, FileName: utils.GetFileNameFromURL(url), Batched: true,
 			ChatID: message.Chat.ID, UserID: message.From.ID,
 		})
-		if errors.Is(err, apperrors.ErrQuotaExceeded) {
+		if errors.Is(err, domain.ErrQuotaExceeded) {
 			for _, rest := range urls[i:] {
 				rejected = append(rejected, fmt.Sprintf("%s: %v", utils.TruncateString(rest, 200), err))
 			}
@@ -204,7 +190,6 @@ URL3
 • ` + "`-name <nama>`" + ` \- Nama batch
 • ` + "`-z`" + ` atau ` + "`-zip`" + ` \- Zip semua hasil
 • ` + "`-p <password>`" + ` \- Password untuk zip
-• ` + "`-priority <1-10>`" + ` \- Prioritas \(default: 5\)
 
 *Contoh:*
 ` + "```" + `
@@ -217,7 +202,6 @@ https://example.com/file3.7z
 *Fitur:*
 ✅ Download multiple URL sekaligus
 ✅ Zip semua hasil dalam satu archive
-✅ Queue management dengan prioritas
 ✅ Progress tracking per\-file dan total`
 	msg := tgbotapi.NewMessage(chatID, helpText)
 	msg.ParseMode = MarkdownV2
@@ -239,7 +223,6 @@ func (s *BotService) createBatchTask(options *BatchOptions, chatID, userID int64
 		UserID:      userID,
 		CreatedAt:   time.Now(),
 		Password:    options.Password,
-		Priority:    options.Priority,
 		Ctx:         ctx,
 		CancelFunc:  cancel,
 		DownloadDir: downloadDir,
@@ -257,11 +240,6 @@ func (s *BotService) createBatchTask(options *BatchOptions, chatID, userID int64
 
 	s.BatchManager.Mu.Lock()
 	s.BatchManager.Batches[batch.ID] = batch
-	s.BatchManager.PriorityQueue = append(s.BatchManager.PriorityQueue, batch)
-
-	sort.Slice(s.BatchManager.PriorityQueue, func(i, j int) bool {
-		return s.BatchManager.PriorityQueue[i].Priority > s.BatchManager.PriorityQueue[j].Priority
-	})
 	s.BatchManager.Mu.Unlock()
 
 	return batch
@@ -284,7 +262,7 @@ func (s *BotService) processBatchTask(batch *BatchTask) {
 
 func (s *BotService) runBatch(batch *BatchTask) error {
 	if err := os.MkdirAll(batch.DownloadDir, 0750); err != nil {
-		return fmt.Errorf("%w: failed to create batch directory: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to create batch directory: %w", domain.ErrStorage, err)
 	}
 
 	batch.SetStatus(StatusDownloading)
@@ -373,7 +351,7 @@ func (s *BotService) downloadBatchItem(batch *BatchTask, task *Task) error {
 
 	taskDir := filepath.Join(batch.DownloadDir, task.ID)
 	if err := os.MkdirAll(taskDir, 0750); err != nil {
-		return fmt.Errorf("%w: failed to create task directory: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to create task directory: %w", domain.ErrStorage, err)
 	}
 
 	err := s.withDiskSpace(task.Ctx, func(ctx context.Context, _ context.CancelCauseFunc) error {
@@ -389,7 +367,7 @@ func (s *BotService) downloadBatchItem(batch *BatchTask, task *Task) error {
 	}
 	size, err := utils.CalculateDirSize(path)
 	if err != nil {
-		return fmt.Errorf("%w: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: %w", domain.ErrStorage, err)
 	}
 	task.Update(func() {
 		task.LocalPath = path
@@ -402,7 +380,7 @@ func (s *BotService) downloadBatchItem(batch *BatchTask, task *Task) error {
 func (s *BotService) zipBatchResults(batch *BatchTask) (string, error) {
 	outputDir := filepath.Join(s.TaskManager.DownloadDir, "batch_"+batch.ID+"_output")
 	if err := os.MkdirAll(outputDir, 0750); err != nil {
-		return "", fmt.Errorf("%w: failed to create output directory: %v", domain.ErrStorage, err)
+		return "", fmt.Errorf("%w: failed to create output directory: %w", domain.ErrStorage, err)
 	}
 	zipPath := filepath.Join(outputDir, utils.SanitizeFileName(batch.Name)+".zip")
 
@@ -478,12 +456,6 @@ func (s *BotService) cleanupBatch(batch *BatchTask) {
 		time.Sleep(1 * time.Hour)
 		s.BatchManager.Mu.Lock()
 		delete(s.BatchManager.Batches, batch.ID)
-		for i, b := range s.BatchManager.PriorityQueue {
-			if b.ID == batch.ID {
-				s.BatchManager.PriorityQueue = append(s.BatchManager.PriorityQueue[:i], s.BatchManager.PriorityQueue[i+1:]...)
-				break
-			}
-		}
 		s.BatchManager.Mu.Unlock()
 	}()
 }

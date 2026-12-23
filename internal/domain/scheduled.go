@@ -16,9 +16,3 @@ type ScheduledTask struct {
 	Zip         bool
 	Unzip       bool
 }
-
-type ScheduledTaskFilter struct {
-	Status string
-	Page   int
-	Limit  int
-}

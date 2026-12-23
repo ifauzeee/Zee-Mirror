@@ -146,6 +146,7 @@ func NewBotService(bot *tgbotapi.BotAPI, cfg *config.Config, db repository.FullR
 
 	s.seedUsers(ctx)
 
+	tm.Start()
 	go s.startDiskCleanupWorker()
 	go s.startDatabaseCleanupWorker()
 	s.StartResourceMonitor()
@@ -211,6 +212,9 @@ func (s *BotService) grantRole(ctx context.Context, id int64, username, role str
 	return s.DB.SetRole(ctx, id, role)
 }
 
+// shutdownWait leaves time to close the database before Docker kills the bot (stop_grace_period).
+const shutdownWait = 20 * time.Second
+
 func (s *BotService) Shutdown() {
 	if s.TaskManager != nil {
 		slog.Info("Shutting down TaskManager, cancelling active tasks...")
@@ -225,8 +229,17 @@ func (s *BotService) Shutdown() {
 			}
 		}
 
-		s.TaskManager.Wg.Wait()
-		slog.Info("All tasks stopped.")
+		stopped := make(chan struct{})
+		go func() {
+			s.TaskManager.Wg.Wait()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+			slog.Info("All tasks stopped.")
+		case <-time.After(shutdownWait):
+			slog.Warn("Some tasks did not stop in time")
+		}
 	}
 
 	if s.DB != nil {
@@ -406,7 +419,9 @@ func (s *BotService) SyncUser(user *tgbotapi.User) {
 	if err == nil && existing != nil {
 		if existing.Username != user.UserName {
 			existing.Username = user.UserName
-			_ = s.DB.Upsert(ctx, *existing)
+			if err = s.DB.Upsert(ctx, *existing); err != nil {
+				slog.Error("Failed to save the new username", "error", err, "userID", user.ID)
+			}
 		}
 		return
 	}
@@ -424,7 +439,7 @@ func (s *BotService) SyncUser(user *tgbotapi.User) {
 		}
 	}
 
-	_ = s.DB.Upsert(ctx, domain.User{
+	err = s.DB.Upsert(ctx, domain.User{
 		ID:                user.ID,
 		Username:          user.UserName,
 		Role:              role,
@@ -434,4 +449,7 @@ func (s *BotService) SyncUser(user *tgbotapi.User) {
 		MaxDailyBandwidth: s.Config.DefaultMaxDailyBandwidth,
 		IsActive:          true,
 	})
+	if err != nil {
+		slog.Error("Failed to save the new user", "error", err, "userID", user.ID)
+	}
 }

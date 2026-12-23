@@ -144,7 +144,3 @@ func handleTransfer(s *service.BotService, message *tgbotapi.Message, args strin
 	s.UpdateSharedDashboard(message.Chat.ID, true)
 	s.HandleAutoDelete(task)
 }
-
-func GetErrorMessage(title, content string) string {
-	return fmt.Sprintf("❌ *%s*\n\n%s", title, content)
-}

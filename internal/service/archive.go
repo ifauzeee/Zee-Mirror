@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func (s *BotService) extractArchive(task *Task) error {
 	extractDir := filepath.Join(filepath.Dir(task.LocalPath), originalFilename)
 
 	if err := os.MkdirAll(extractDir, 0750); err != nil {
-		return fmt.Errorf("%w: failed to create extract directory: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to create extract directory: %w", domain.ErrStorage, err)
 	}
 
 	err := s.withDiskSpace(task.Ctx, func(ctx context.Context, _ context.CancelCauseFunc) error {
@@ -37,6 +38,10 @@ func (s *BotService) extractArchive(task *Task) error {
 	}
 	if err != nil {
 		return err
+	}
+
+	if err = removeSymlinks(extractDir); err != nil {
+		return fmt.Errorf("%w: failed to check extracted files: %w", domain.ErrStorage, err)
 	}
 
 	task.LocalPath = extractDir
@@ -56,6 +61,22 @@ func (s *BotService) extractArchive(task *Task) error {
 	return nil
 }
 
+// removeSymlinks deletes links an archive brought along: one could point at a file of the bot, which would
+// then be uploaded.
+func removeSymlinks(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Type()&fs.ModeSymlink != 0 {
+			return root.Remove(path)
+		}
+		return err
+	})
+}
+
 func (s *BotService) createZipArchive(task *Task) error {
 	task.SetStatus(StatusZipping)
 	s.updateTaskStatus(task)
@@ -70,7 +91,7 @@ func (s *BotService) createZipArchive(task *Task) error {
 	// Own folder: a half-written zip next to the download would be picked up as the download on resume.
 	zipDir := filepath.Join(filepath.Dir(task.LocalPath), "_zip")
 	if err := os.MkdirAll(zipDir, 0750); err != nil {
-		return fmt.Errorf("%w: failed to create zip directory: %v", domain.ErrStorage, err)
+		return fmt.Errorf("%w: failed to create zip directory: %w", domain.ErrStorage, err)
 	}
 	zipPath := filepath.Join(zipDir, zipName)
 
@@ -107,7 +128,7 @@ func run7z(ctx context.Context, password string, args ...string) error {
 		cmd.Stdin = strings.NewReader(password + "\n" + password + "\n")
 	}
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: 7z failed: %v, output: %s", domain.ErrExternal, err, output)
+		return fmt.Errorf("%w: 7z failed: %w, output: %s", domain.ErrExternal, err, output)
 	}
 	return nil
 }

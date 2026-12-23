@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"zee-mirror/internal/domain"
 
 	"zee-mirror/internal/config"
-	"zee-mirror/internal/errors"
 	"zee-mirror/internal/repository"
 	"zee-mirror/pkg/utils"
 )
@@ -103,14 +103,14 @@ func (s *AuthService) CheckQuota(userID int64) error {
 	ctx := context.Background()
 	user, err := s.UserRepo.GetByID(ctx, userID)
 	if err != nil {
-		return errors.ErrUserNotFound
+		return domain.ErrUserNotFound
 	}
 
 	if !user.IsActive {
 		if user.ExpiresAt.Valid {
-			return fmt.Errorf("%w: akses anda telah berakhir pada %s", errors.ErrAccountInactive, user.ExpiresAt.Time.Format("02 Jan 2006"))
+			return fmt.Errorf("%w: akses anda telah berakhir pada %s", domain.ErrInactive, user.ExpiresAt.Time.Format("02 Jan 2006"))
 		}
-		return errors.ErrAccountInactive
+		return domain.ErrInactive
 	}
 
 	if user.MaxDailyTasks == -1 && user.MaxDailyBandwidth == -1 {
@@ -123,11 +123,11 @@ func (s *AuthService) CheckQuota(userID int64) error {
 	}
 
 	if user.MaxDailyTasks != -1 && stats.TotalTasks >= user.MaxDailyTasks {
-		return fmt.Errorf("%w: (%d/%d)", errors.ErrQuotaExceeded, stats.TotalTasks, user.MaxDailyTasks)
+		return fmt.Errorf("%w: (%d/%d)", domain.ErrQuotaExceeded, stats.TotalTasks, user.MaxDailyTasks)
 	}
 
 	if user.MaxDailyBandwidth != -1 && stats.TotalBandwidth >= user.MaxDailyBandwidth {
-		return fmt.Errorf("%w: bandwidth (%s/%s)", errors.ErrQuotaExceeded, utils.FormatBytes(stats.TotalBandwidth), utils.FormatBytes(user.MaxDailyBandwidth))
+		return fmt.Errorf("%w: bandwidth (%s/%s)", domain.ErrQuotaExceeded, utils.FormatBytes(stats.TotalBandwidth), utils.FormatBytes(user.MaxDailyBandwidth))
 	}
 
 	return nil

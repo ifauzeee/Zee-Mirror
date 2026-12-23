@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"zee-mirror/internal/domain"
-	apperrors "zee-mirror/internal/errors"
 )
 
 func TestTelegramClient_FilesGetMoreTime(t *testing.T) {
@@ -102,7 +101,7 @@ func TestQuota_AppliesToEveryTask(t *testing.T) {
 	require.NoError(t, s.DB.Upsert(ctx, domain.User{ID: 50, Role: RoleAuthorized}))
 	require.NoError(t, s.DB.SetLimits(ctx, 50, 2, -1))
 
-	batch := s.createBatchTask(&BatchOptions{Name: "b", URLs: []string{"https://a/1", "https://a/2", "https://a/3"}, Priority: 5}, 1, 50)
+	batch := s.createBatchTask(&BatchOptions{Name: "b", URLs: []string{"https://a/1", "https://a/2", "https://a/3"}}, 1, 50)
 	require.Len(t, batch.SubTasks, 2)
 	require.Len(t, batch.URLs, 2)
 
@@ -110,9 +109,9 @@ func TestQuota_AppliesToEveryTask(t *testing.T) {
 		return s.TaskManager.CreateTask(NewTask{Type: TypeMirror, URL: "https://a/1", FileName: "a", ChatID: 1, UserID: user, Dests: dests})
 	}
 	_, err := create(50)
-	require.ErrorIs(t, err, apperrors.ErrQuotaExceeded)
+	require.ErrorIs(t, err, domain.ErrQuotaExceeded)
 	_, err = s.TaskManager.CreatePlaylistSubTask(batch.SubTasks[0], NewTask{Type: TypeYTDLP, URL: "https://a/1"}, 1, 1)
-	require.ErrorIs(t, err, apperrors.ErrQuotaExceeded)
+	require.ErrorIs(t, err, domain.ErrQuotaExceeded)
 	_, err = create(0)
 	require.NoError(t, err, "the web dashboard has no user")
 	task, err := create(ownerID, "gdrive:/A", "s3:/B")

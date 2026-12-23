@@ -100,7 +100,7 @@ func (n *NotificationService) AlertMemoryUsage(usage float64) {
 
 func (s *BotService) HandleSetAlertChannel(message *tgbotapi.Message, args string) {
 	if message.From.ID != s.Config.OwnerID {
-		s.reply(message, "❌ *Akses Ditolak*\nHanya Owner yang bisa menggunakan perintah ini\\.")
+		s.Reply(message, "❌ *Akses Ditolak*\nHanya Owner yang bisa menggunakan perintah ini\\.")
 		return
 	}
 
@@ -113,12 +113,14 @@ func (s *BotService) HandleSetAlertChannel(message *tgbotapi.Message, args strin
 		}
 	}
 
+	if err := s.DB.Set(context.Background(), "alert_channel_id", fmt.Sprintf("%d", channelID)); err != nil {
+		slog.Error("Failed to save the alert channel", "error", err)
+		s.Reply(message, "❌ *Gagal menyimpan channel\\.* Coba lagi\\.")
+		return
+	}
 	if s.Notifications != nil {
 		s.Notifications.SetAlertChannel(channelID)
 	}
 
-	ctx := context.Background()
-	_ = s.DB.Set(ctx, "alert_channel_id", fmt.Sprintf("%d", channelID))
-
-	s.reply(message, fmt.Sprintf("✅ *Alert Channel Set*\n\nChannel ID: `%d`\n\nSemua alert akan dikirim ke channel ini\\.", channelID))
+	s.Reply(message, fmt.Sprintf("✅ *Alert Channel Set*\n\nChannel ID: `%d`\n\nSemua alert akan dikirim ke channel ini\\.", channelID))
 }

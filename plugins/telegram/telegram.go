@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -69,7 +70,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 
 	if err == nil && filePath != "" {
 		task.Mu.Lock()
-		task.FileName = filePath
+		task.FileName = filepath.Base(filePath)
 		task.Mu.Unlock()
 	}
 

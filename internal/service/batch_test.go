@@ -53,7 +53,7 @@ func runTestBatch(s *BotService, urls ...string) *BatchTask {
 
 func TestParseBatchArguments_OptionsOnOneLine(t *testing.T) {
 	opts := parseBatchArguments("-name My Files -z -p pw -priority 7\nhttps://a/1\nhttps://a/2 https://a/3")
-	require.Equal(t, &BatchOptions{Name: "My Files", ZipAll: true, Password: "pw", Priority: 7, URLs: []string{"https://a/1", "https://a/2", "https://a/3"}}, opts)
+	require.Equal(t, &BatchOptions{Name: "My Files", ZipAll: true, Password: "pw", URLs: []string{"https://a/1", "https://a/2", "https://a/3"}}, opts)
 }
 
 func TestBatch_AllDownloadsFailed(t *testing.T) {

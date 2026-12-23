@@ -16,7 +16,6 @@ import (
 const (
 	LineSeparator    = "━━━━━━━━━━━━━━━━━━━━━━"
 	CompactSeparator = "──────────────────────"
-	RepoURL          = "https://github.com/ifauzeee/Zee-Mirror"
 	UnknownSize      = "Unknown"
 )
 
@@ -197,72 +196,4 @@ func GetStartKeyboard(_ string) tgbotapi.InlineKeyboardMarkup {
 func GetHelpMainText(lang string) string {
 	content := i18n.T(lang, "help_content")
 	return ProfessionalMessage(i18n.T(lang, "help_title"), content)
-}
-
-func GetHelpKeyboard(_ string) tgbotapi.InlineKeyboardMarkup {
-	return HelpKeyboard("main")
-}
-
-var helpCategories = []struct {
-	key, label string
-	cmds       []string
-}{
-	{"download", "Download", []string{"mirror", "leech", "ytdlp", "ytdlpleech", "viking", "torrent", "clone", "batch", "search"}},
-	{"monitor", "Monitor", []string{"status", "stats", "system", "health", "logs", "ping", "speed"}},
-	{"files", "Files", []string{"ls", "mkdir", "rm", "mv", "share", "find"}},
-	{"media", "Media", []string{"extractaudio", "compress", "thumbnail", "screenshots", "subtitle", "hardsub", "rescale", "convert", "mediainfo"}},
-	{"task", "Task", []string{"cancel", "cancelall"}},
-	{"storage", "Storage", []string{"storages", "setstorage"}},
-	{"admin", "Admin", []string{"authorize", "unauthorize", "users", "setalertchannel", "setlogchannel"}},
-	{"recovery", "Recovery", []string{"recover", "recoverystatus"}},
-}
-
-func helpRows(btns []tgbotapi.InlineKeyboardButton, perRow int) [][]tgbotapi.InlineKeyboardButton {
-	var rows [][]tgbotapi.InlineKeyboardButton
-	for i := 0; i < len(btns); i += perRow {
-		rows = append(rows, btns[i:min(i+perRow, len(btns))])
-	}
-	return rows
-}
-
-// HelpKeyboard builds the buttons for a help page: the main menu lists the
-// categories, a category lists its commands, and every other page goes back.
-func HelpKeyboard(action string) tgbotapi.InlineKeyboardMarkup {
-	back := tgbotapi.NewInlineKeyboardButtonData("Kembali", "help:main")
-	var rows [][]tgbotapi.InlineKeyboardButton
-
-	switch action {
-	case "main":
-		var cats []tgbotapi.InlineKeyboardButton
-		for _, c := range helpCategories {
-			cats = append(cats, tgbotapi.NewInlineKeyboardButtonData(c.label, "help:"+c.key))
-		}
-		cats = append(cats,
-			tgbotapi.NewInlineKeyboardButtonData("Pengaturan", "help:settings"),
-			tgbotapi.NewInlineKeyboardButtonData("Semua command", "help:all"))
-		rows = helpRows(cats, 2)
-		rows = append(rows, []tgbotapi.InlineKeyboardButton{tgbotapi.NewInlineKeyboardButtonData("Tutup", "help:close")})
-	default:
-		parent := ""
-		for _, c := range helpCategories {
-			if c.key == action {
-				var cmds []tgbotapi.InlineKeyboardButton
-				for _, cmd := range c.cmds {
-					cmds = append(cmds, tgbotapi.NewInlineKeyboardButtonData("/"+cmd, "help:cmd_"+cmd))
-				}
-				rows = helpRows(cmds, 3)
-				break
-			}
-			for _, cmd := range c.cmds {
-				if "cmd_"+cmd == action {
-					parent = c.key
-				}
-			}
-		}
-		if parent != "" {
-			back = tgbotapi.NewInlineKeyboardButtonData("Kembali", "help:"+parent)
-		}
-		rows = append(rows, []tgbotapi.InlineKeyboardButton{back})
-	}
-	return tgbotapi.NewInlineKeyboardMarkup(rows...)
 }

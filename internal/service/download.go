@@ -185,10 +185,10 @@ func (s *BotService) SaveCookies(message *tgbotapi.Message) {
 	}
 	if err != nil {
 		slog.Error("Failed to save cookies.txt", "error", utils.RedactToken(err.Error()))
-		s.reply(message, GetErrorMessage("COOKIES", utils.EscapeMarkdownV2(utils.RedactToken(err.Error()))))
+		s.Reply(message, GetErrorMessage("COOKIES", utils.EscapeMarkdownV2(utils.RedactToken(err.Error()))))
 		return
 	}
-	s.reply(message, GetSuccessMessage("COOKIES", "File cookies\\.txt disimpan dan dipakai untuk unduhan berikutnya\\."))
+	s.Reply(message, GetSuccessMessage("COOKIES", "File cookies\\.txt disimpan dan dipakai untuk unduhan berikutnya\\."))
 }
 
 func installCookies(src, dst string) error {

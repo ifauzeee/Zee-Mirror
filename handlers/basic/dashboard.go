@@ -11,7 +11,6 @@ import (
 	"zee-mirror/handlers/file"
 	"zee-mirror/handlers/storage"
 	"zee-mirror/internal/service"
-	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -51,7 +50,10 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 		showPage(s, callback, fmt.Sprintf("🏓 *Pong\\!* `%v`", time.Since(start).Round(time.Millisecond)))
 	case "speed":
 		showPage(s, callback, "🚀 *Running Speedtest\\.\\.\\.*")
-		go showSpeed(s, callback)
+		go func() {
+			text, _, _ := speedtest()
+			showPage(s, callback, text)
+		}()
 	case "stats":
 		showStats(s, callback)
 	case "storage":
@@ -71,20 +73,6 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 	default:
 		slog.Warn("Unknown dashboard button", "data", callback.Data)
 	}
-}
-
-func showSpeed(s *service.BotService, callback *tgbotapi.CallbackQuery) {
-	output, err := execCommand(context.Background(), "speedtest-cli", "--simple").CombinedOutput()
-	if err != nil {
-		showPage(s, callback, fmt.Sprintf("❌ *Speedtest Error*\n\n`%s`", utils.EscapeMarkdownV2Code(err.Error())))
-		return
-	}
-	var result strings.Builder
-	result.WriteString("🚀 *Speedtest Result*\n\n")
-	for line := range strings.Lines(string(output)) {
-		fmt.Fprintf(&result, "• `%s`\n", utils.EscapeMarkdownV2Code(strings.TrimSpace(line)))
-	}
-	showPage(s, callback, result.String())
 }
 
 func showStats(s *service.BotService, callback *tgbotapi.CallbackQuery) {

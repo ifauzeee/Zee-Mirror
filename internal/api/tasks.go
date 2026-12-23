@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"zee-mirror/internal/domain"
-	apperrors "zee-mirror/internal/errors"
 	"zee-mirror/internal/service"
 	"zee-mirror/pkg/utils"
 )
@@ -98,7 +97,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 
 func createTaskStatus(err error) int {
 	switch {
-	case errors.Is(err, domain.ErrLimitExceeded), errors.Is(err, apperrors.ErrQuotaExceeded):
+	case errors.Is(err, domain.ErrLimitExceeded), errors.Is(err, domain.ErrQuotaExceeded):
 		return http.StatusTooManyRequests
 	case errors.Is(err, domain.ErrDuplicateTask):
 		return http.StatusConflict

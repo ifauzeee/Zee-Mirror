@@ -48,7 +48,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 		args = append(args, task.URL, outputDir)
 	}
 
-	cmd := execCommand(ctx, cmdName, args...)
+	cmd := exec.CommandContext(ctx, cmdName, args...)
 
 	onProgress(downloader.ProgressUpdate{
 		Message: "Mengunduh file dari Mega (Progress tidak tersedia di mode CLI)...",
@@ -56,7 +56,7 @@ func (e *Engine) Download(ctx context.Context, task *domain.Task, outputDir stri
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("gagal mengunduh dari Mega: %v, output: %s", err, string(output))
+		return fmt.Errorf("gagal mengunduh dari Mega: %w, output: %s", err, string(output))
 	}
 
 	task.Mu.Lock()

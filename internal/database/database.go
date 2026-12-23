@@ -29,7 +29,6 @@ type DB struct {
 var _ repository.TaskRepository = (*DB)(nil)
 var _ repository.UserRepository = (*DB)(nil)
 var _ repository.SettingsRepository = (*DB)(nil)
-var _ repository.ScheduledTaskRepository = (*DB)(nil)
 var _ repository.AuditRepository = (*DB)(nil)
 
 func NewDB(driverName, configDir, dsn, migrationsDir string) (*DB, error) {
@@ -118,13 +117,6 @@ func (db *DB) dayExpr() string {
 		return fmt.Sprintf("to_char(created_at + INTERVAL '%d seconds', 'YYYY-MM-DD')", offset)
 	}
 	return fmt.Sprintf("date(substr(created_at, 1, 19), '%+d seconds')", offset)
-}
-
-func (db *DB) nowMinusExpr(duration string) string {
-	if db.driver == "postgres" {
-		return fmt.Sprintf("NOW() - INTERVAL '%s'", duration)
-	}
-	return fmt.Sprintf("datetime('now', '-%s')", duration)
 }
 
 func (db *DB) RunMigrations(migrationsDir string) error {

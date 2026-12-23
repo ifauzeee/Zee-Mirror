@@ -146,7 +146,7 @@ func SanitizeFileName(filename string) string {
 		}
 		name := strings.TrimSuffix(filename, ext)
 		if len(name) > 200-len(ext) {
-			name = name[:200-len(ext)]
+			name = strings.ToValidUTF8(name[:200-len(ext)], "") // the cut can hit the middle of a letter
 		}
 		filename = name + ext
 	}
@@ -273,13 +273,14 @@ func IsMagnetLink(s string) bool {
 }
 
 func TruncateString(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	letters := []rune(s)
+	if len(letters) <= maxLen {
 		return s
 	}
 	if maxLen <= 3 {
-		return s[:maxLen]
+		return string(letters[:maxLen])
 	}
-	return s[:maxLen-1] + "…"
+	return string(letters[:maxLen-1]) + "…"
 }
 
 func StatusEmoji(status string) string {
@@ -440,6 +441,7 @@ func getFallbackFileName(urlStr string) string {
 	return "unknown_file"
 }
 
+// ParseBytesString reads "1.5GB" or "1.5GiB". Both use steps of 1024, like FormatBytes.
 func ParseBytesString(s string) int64 {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -456,14 +458,14 @@ func ParseBytesString(s string) int64 {
 		"mi":  1024 * 1024,
 		"gi":  1024 * 1024 * 1024,
 		"ti":  1024 * 1024 * 1024 * 1024,
-		"kb":  1000,
-		"mb":  1000 * 1000,
-		"gb":  1000 * 1000 * 1000,
-		"tb":  1000 * 1000 * 1000 * 1000,
-		"k":   1000,
-		"m":   1000 * 1000,
-		"g":   1000 * 1000 * 1000,
-		"t":   1000 * 1000 * 1000 * 1000,
+		"kb":  1024,
+		"mb":  1024 * 1024,
+		"gb":  1024 * 1024 * 1024,
+		"tb":  1024 * 1024 * 1024 * 1024,
+		"k":   1024,
+		"m":   1024 * 1024,
+		"g":   1024 * 1024 * 1024,
+		"t":   1024 * 1024 * 1024 * 1024,
 		"b":   1,
 	}
 
@@ -558,6 +560,25 @@ func ResolveFileName(urlStr string) string {
 	}
 
 	return ""
+}
+
+// IndexLink is the page of a remote path on the index site, which shows the folder dest as its root.
+func IndexLink(base, dest, target string) string {
+	target = strings.ReplaceAll(target, "\\", "/")
+	dest = strings.TrimRight(strings.ReplaceAll(dest, "\\", "/"), "/")
+	rel, ok := strings.CutPrefix(target+"/", dest+"/")
+	if !ok {
+		if _, after, found := strings.Cut(target, ":"); found {
+			rel = after
+		} else {
+			rel = target
+		}
+	}
+	parts := strings.Split(strings.Trim(rel, "/"), "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.TrimRight(base, "/") + "/" + strings.Join(parts, "/")
 }
 
 // RunPiped runs cmd and passes its output to the two readers. It returns after both have read

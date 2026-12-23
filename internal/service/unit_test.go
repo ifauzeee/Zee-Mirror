@@ -122,7 +122,6 @@ func TestParseBatchArguments(t *testing.T) {
 	urls := "http://example.com/1.zip\nhttp://example.com/2.zip"
 	opts := parseBatchArguments(urls)
 	assert.Equal(t, []string{"http://example.com/1.zip", "http://example.com/2.zip"}, opts.URLs)
-	assert.Equal(t, 5, opts.Priority)
 	assert.False(t, opts.ZipAll)
 
 	opts = parseBatchArguments("-name My Batch\nhttp://example.com/a")
@@ -136,18 +135,6 @@ func TestParseBatchArguments(t *testing.T) {
 
 	opts = parseBatchArguments("-p s3cret\nhttp://example.com/a")
 	assert.Equal(t, "s3cret", opts.Password)
-
-	opts = parseBatchArguments("-priority 3\nhttp://example.com/a")
-	assert.Equal(t, 3, opts.Priority)
-
-	opts = parseBatchArguments("-priority abc")
-	assert.Equal(t, 5, opts.Priority)
-
-	opts = parseBatchArguments("-priority 99")
-	assert.Equal(t, 10, opts.Priority)
-
-	opts = parseBatchArguments("-priority 0")
-	assert.Equal(t, 1, opts.Priority)
 
 	opts = parseBatchArguments("not a url\n\n")
 	assert.Empty(t, opts.URLs)
@@ -311,24 +298,6 @@ func TestCancelAllTasks(t *testing.T) {
 
 	assert.Equal(t, 2, tm.CancelAllTasks())
 	assert.Empty(t, tm.Tasks)
-}
-
-func TestGetFileFromMessage(t *testing.T) {
-	bs := &BotService{}
-
-	fileID, fileName := bs.GetFileFromMessage(&tgbotapi.Message{})
-	assert.Empty(t, fileID)
-	assert.Empty(t, fileName)
-
-	reply := &tgbotapi.Message{Video: &tgbotapi.Video{FileID: "v1", FileName: "clip.mp4"}}
-	fileID, fileName = bs.GetFileFromMessage(&tgbotapi.Message{ReplyToMessage: reply})
-	assert.Equal(t, "v1", fileID)
-	assert.Equal(t, "clip.mp4", fileName)
-
-	reply = &tgbotapi.Message{Voice: &tgbotapi.Voice{FileID: "vo1"}}
-	fileID, fileName = bs.GetFileFromMessage(&tgbotapi.Message{ReplyToMessage: reply})
-	assert.Equal(t, "vo1", fileID)
-	assert.Empty(t, fileName)
 }
 
 func TestExtractFileFromReply(t *testing.T) {

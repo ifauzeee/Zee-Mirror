@@ -10,7 +10,6 @@ type TaskRepository interface {
 	Save(ctx context.Context, task domain.TaskRecord) error
 	GetTaskByID(ctx context.Context, id string) (*domain.TaskRecord, error)
 	GetActive(ctx context.Context) ([]domain.TaskRecord, error)
-	GetRecoverable(ctx context.Context) ([]domain.TaskRecord, error)
 	UpdateStatus(ctx context.Context, id, status, err string) error
 	SetNotifyURLByUser(ctx context.Context, userID int64, url string) error
 	DeleteOld(ctx context.Context, before string) (int, error)
@@ -45,14 +44,6 @@ type UserRepository interface {
 type SettingsRepository interface {
 	Get(ctx context.Context, key string) (string, error)
 	Set(ctx context.Context, key, value string) error
-}
-
-type ScheduledTaskRepository interface {
-	SaveScheduled(ctx context.Context, task domain.ScheduledTask) error
-	GetPendingScheduled(ctx context.Context) ([]domain.ScheduledTask, error)
-	MarkScheduledDone(ctx context.Context, id, taskID string) error
-	SetScheduledStatus(ctx context.Context, id, status string) error
-	DeleteScheduled(ctx context.Context, id string) error
 }
 
 type AuditRepository interface {

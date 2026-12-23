@@ -62,7 +62,7 @@ func TestHandleLogin_Success(t *testing.T) {
 	}
 	signed, _ := resp["token"].(string)
 	assert.NotEmpty(t, signed)
-	assert.InDelta(t, float64(86400), resp["expiresIn"], 0.001)
+	assert.InDelta(t, float64(8*3600), resp["expiresIn"], 0.001)
 
 	claims := jwt.MapClaims{}
 	_, err := jwt.ParseWithClaims(signed, claims, func(*jwt.Token) (interface{}, error) {

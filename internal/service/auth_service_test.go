@@ -6,7 +6,6 @@ import (
 
 	"zee-mirror/internal/config"
 	"zee-mirror/internal/domain"
-	"zee-mirror/internal/errors"
 	"zee-mirror/internal/repository/mocks"
 	"zee-mirror/internal/service"
 
@@ -57,7 +56,7 @@ func TestIsAuthorized(t *testing.T) {
 	})
 
 	t.Run("User Not Found", func(t *testing.T) {
-		mockRepo.On("GetByID", mock.Anything, int64(33333)).Return(nil, errors.ErrUserNotFound).Once()
+		mockRepo.On("GetByID", mock.Anything, int64(33333)).Return(nil, domain.ErrUserNotFound).Once()
 
 		svc := service.NewAuthService(&config.Config{}, mockRepo, mockRepo)
 		assert.False(t, svc.IsAuthorized(33333))
@@ -89,11 +88,11 @@ func TestCheckQuota(t *testing.T) {
 		mockRepo := new(mocks.MockRepository)
 		svc := service.NewAuthService(cfg, mockRepo, mockRepo)
 
-		mockRepo.On("GetByID", mock.Anything, int64(999)).Return(nil, errors.ErrUserNotFound).Once()
+		mockRepo.On("GetByID", mock.Anything, int64(999)).Return(nil, domain.ErrUserNotFound).Once()
 
 		err := svc.CheckQuota(999)
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, errors.ErrUserNotFound)
+		assert.ErrorIs(t, err, domain.ErrUserNotFound)
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -108,7 +107,7 @@ func TestCheckQuota(t *testing.T) {
 
 		err := svc.CheckQuota(888)
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, errors.ErrAccountInactive)
+		assert.ErrorIs(t, err, domain.ErrInactive)
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -154,7 +153,7 @@ func TestCheckQuota(t *testing.T) {
 
 		err := svc.CheckQuota(666)
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, errors.ErrQuotaExceeded)
+		assert.ErrorIs(t, err, domain.ErrQuotaExceeded)
 		assert.Contains(t, err.Error(), "(5/5)")
 		mockRepo.AssertExpectations(t)
 	})
@@ -177,7 +176,7 @@ func TestCheckQuota(t *testing.T) {
 
 		err := svc.CheckQuota(555)
 		assert.Error(t, err)
-		assert.ErrorIs(t, err, errors.ErrQuotaExceeded)
+		assert.ErrorIs(t, err, domain.ErrQuotaExceeded)
 		assert.Contains(t, err.Error(), "1000 B/1000 B")
 		mockRepo.AssertExpectations(t)
 	})

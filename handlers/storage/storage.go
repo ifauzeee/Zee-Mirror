@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -26,11 +28,11 @@ func GetAvailableStorages(s *service.BotService) ([]Provider, error) {
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
 
-	cmd := execCommand(ctx, "rclone", "listremotes", "--config", configPath, "--long")
+	cmd := exec.CommandContext(ctx, "rclone", "listremotes", "--config", configPath, "--long")
 	output, err := cmd.Output()
 
 	if err != nil {
-		return nil, fmt.Errorf("failed to list remotes: %v", err)
+		return nil, fmt.Errorf("failed to list remotes: %w", err)
 	}
 
 	var providers []Provider
@@ -171,7 +173,7 @@ func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery
 	defer cancel()
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-	output, err := execCommand(ctx, "rclone", "lsjson", storageName+":", "--config", configPath).Output()
+	output, err := exec.CommandContext(ctx, "rclone", "lsjson", storageName+":", "--config", configPath).Output()
 	var files []service.DriveFile
 	if err == nil {
 		err = json.Unmarshal(output, &files)
@@ -204,7 +206,7 @@ func handleStorageInfo(s *service.BotService, callback *tgbotapi.CallbackQuery, 
 	defer cancel()
 
 	configPath := s.TaskManager.ConfigDir + "/rclone.conf"
-	output, err := execCommand(ctx, "rclone", "about", storageName+":", "--config", configPath, "--json").Output()
+	output, err := exec.CommandContext(ctx, "rclone", "about", storageName+":", "--config", configPath, "--json").Output()
 
 	var text strings.Builder
 	fmt.Fprintf(&text, "ℹ️ *Storage Info: %s*\n", utils.EscapeMarkdownV2(storageName))
@@ -257,9 +259,12 @@ func HandleSetStorage(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
+	if err := s.DB.Set(context.Background(), "rclone_dest", args); err != nil {
+		slog.Error("Failed to save the storage", "error", err)
+		s.Reply(message, "❌ *Gagal menyimpan storage\\.* Coba lagi\\.")
+		return
+	}
 	s.Config.SetDest(args)
-	ctx := context.Background()
-	_ = s.DB.Set(ctx, "rclone_dest", args)
 
 	s.Reply(message, fmt.Sprintf("✅ *Storage Updated*\n\n📂 Destination: `%s`", utils.EscapeMarkdownV2Code(args)))
 }

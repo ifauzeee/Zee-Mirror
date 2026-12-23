@@ -105,7 +105,9 @@ func (s *BotService) removeDashboard(chatID int64) {
 	sendMsgMu.Unlock()
 
 	_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(chatID, id))
-	_ = s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), "")
+	if err := s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), ""); err != nil {
+		slog.Warn("Failed to save the status message", "error", err, "chatID", chatID)
+	}
 }
 
 func (s *BotService) UpdateSharedDashboardNonBlocking(chatID int64, forceNew bool, nonBlocking bool) {
@@ -230,11 +232,8 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 	end := min(start+5, totalTasks)
 
 	visibleItems := allTasks[start:end]
-	var visibleTasksCount, visibleBatchesCount int
-
 	for _, item := range visibleItems {
 		if batch, ok := item.(*BatchTask); ok {
-			visibleBatchesCount++
 			batch.Mu.RLock()
 			emoji := utils.StatusEmoji(string(batch.Status))
 			batchID := html.EscapeString(batch.ID)
@@ -251,7 +250,6 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 			)
 			batch.Mu.RUnlock()
 		} else if task, ok := item.(*Task); ok {
-			visibleTasksCount++
 			snapshot := task.GetSnapshot()
 			text += FormatTaskProfessional(lang, snapshot) + "\n"
 		}
@@ -264,9 +262,9 @@ func (s *BotService) buildStatusDashboardText(lang string, tasks []*Task, batche
 	}
 
 	if len(batches) > 0 {
-		text += fmt.Sprintf("<i>Active: %d batches, %d regular tasks</i>", len(batches), visibleTasksCount)
+		text += fmt.Sprintf("<i>Active: %d batches, %d regular tasks</i>", len(batches), len(tasks))
 	} else {
-		text += fmt.Sprintf("<i>Total: %d task aktif</i>", visibleTasksCount)
+		text += fmt.Sprintf("<i>Total: %d task aktif</i>", len(tasks))
 	}
 
 	return text
@@ -343,11 +341,7 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 	msg.ReplyMarkup = keyboard
 	sentMsg, err := s.Send(msg)
 	if err != nil {
-		logText := text
-		if len(logText) > 500 {
-			logText = logText[:500]
-		}
-		slog.Error("Failed to send status dashboard message", "error", err, "chatID", chatID, "text", logText)
+		slog.Error("Failed to send status dashboard message", "error", err, "chatID", chatID, "text", utils.TruncateString(text, 500))
 		return
 	}
 	s.TaskManager.Mu.Lock()
@@ -355,12 +349,14 @@ func (s *BotService) sendStatusMessage(chatID int64, text string, keyboard tgbot
 	s.TaskManager.Mu.Unlock()
 	lastStatusText[chatID] = text
 
-	_ = s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), fmt.Sprintf("%d", sentMsg.MessageID))
+	if err := s.SettingsRepo.Set(context.Background(), dashboardKey(chatID), fmt.Sprintf("%d", sentMsg.MessageID)); err != nil {
+		slog.Warn("Failed to save the status message", "error", err, "chatID", chatID)
+	}
 }
 
 func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 	if args == "" {
-		s.reply(message, GetErrorMessage("CANCEL ERROR", "Gunakan: /cancel <TaskID>\n\nLihat daftar task dengan /status"))
+		s.Reply(message, GetErrorMessage("CANCEL ERROR", "Gunakan: /cancel <TaskID>\n\nLihat daftar task dengan /status"))
 		return
 	}
 
@@ -368,12 +364,12 @@ func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 
 	lang := s.GetUserLanguage(message.From.ID)
 	denied := func() {
-		s.reply(message, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "not_task_owner")))
+		s.Reply(message, GetErrorMessage("PERMISSION DENIED", i18n.T(lang, "not_task_owner")))
 	}
 
 	switch err := s.cancelTaskFor(message.From.ID, taskID); {
 	case err == nil:
-		s.reply(message, GetSuccessMessage("TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "task_cancelled"), taskID)))
+		s.Reply(message, GetSuccessMessage("TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "task_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
 	case errors.Is(err, domain.ErrUnauthorized):
@@ -400,7 +396,7 @@ func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 			return
 		}
 		targetBatch.Cancel()
-		s.reply(message, GetSuccessMessage("BATCH CANCELLED", fmt.Sprintf(i18n.T(lang, "batch_cancelled"), taskID)))
+		s.Reply(message, GetSuccessMessage("BATCH CANCELLED", fmt.Sprintf(i18n.T(lang, "batch_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
 	}
@@ -410,12 +406,12 @@ func (s *BotService) HandleCancel(message *tgbotapi.Message, args string) {
 		return
 	}
 	if s.BatchManager.CancelSubTask(taskID) {
-		s.reply(message, GetSuccessMessage("SUB-TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "sub_task_cancelled"), taskID)))
+		s.Reply(message, GetSuccessMessage("SUB-TASK CANCELLED", fmt.Sprintf(i18n.T(lang, "sub_task_cancelled"), taskID)))
 		s.UpdateSharedDashboard(message.Chat.ID, false)
 		return
 	}
 
-	s.reply(message, GetErrorMessage("NOT FOUND", fmt.Sprintf(i18n.T(lang, "task_not_found"), utils.EscapeMarkdownV2(taskID))))
+	s.Reply(message, GetErrorMessage("NOT FOUND", fmt.Sprintf(i18n.T(lang, "task_not_found"), utils.EscapeMarkdownV2(taskID))))
 }
 
 // cancelTaskFor cancels the task with this ID or GID if it belongs to the user or the user is an admin.

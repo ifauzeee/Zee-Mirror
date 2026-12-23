@@ -67,7 +67,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	})
 	s.updateTaskStatus(task)
 
-	driveID, isFolderHint := drive.ExtractDriveID(task.URL)
+	driveID, isDir := drive.ExtractDriveID(task.URL)
 	if driveID == "" {
 		task.SetError("Gagal ekstrak ID dari URL Google Drive")
 		s.updateTaskStatus(task)
@@ -77,13 +77,7 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	configPath := filepath.Join(s.TaskManager.ConfigDir, "rclone.conf")
 	remoteName := strings.Split(s.Config.Dest(), ":")[0]
 
-	driveName, isDir, driveSize, err := drive.GetDriveInfo(task.Ctx, driveID, configPath, remoteName, isFolderHint, task.URL)
-	if err != nil {
-		s.failTask(task, fmt.Sprintf("Gagal mendapatkan info Google Drive: %v", err))
-		return
-	}
-
-	driveName = utils.SafeFileName(driveName)
+	driveName := utils.SafeFileName(drive.LookupName(driveID, isDir, task.URL))
 
 	var name string
 	task.Update(func() {
@@ -99,9 +93,6 @@ func (s *BotService) cloneWithRclone(task *Task) {
 			}
 		}
 		name = task.FileName
-		if driveSize > 0 {
-			task.TotalSize = driveSize
-		}
 	})
 	s.updateTaskStatus(task)
 
@@ -109,24 +100,10 @@ func (s *BotService) cloneWithRclone(task *Task) {
 
 	task.RemotePath = dest
 
-	slog.Debug("Running rclone clone command", "taskID", task.ID, "args", strings.Join(args, " "))
-
-	ctx, cancel := context.WithCancel(task.Ctx)
-	defer cancel()
-
-	cmd := execCommand(ctx, "rclone", args...)
-	stderr, _ := cmd.StderrPipe()
-
+	ctx := task.Ctx
 	slog.Info("Starting rclone clone", "taskID", task.ID, "args", strings.Join(args, " "))
-
-	if err := cmd.Start(); err != nil {
-		s.failTask(task, fmt.Sprintf("rclone failed to start: %v", err))
-		return
-	}
-
-	s.parseCloneProgress(task, stderr)
-
-	if err := cmd.Wait(); err != nil {
+	err := utils.RunPiped(execCommand(ctx, "rclone", args...), func(io.Reader) {}, func(r io.Reader) { s.parseCloneProgress(task, r) })
+	if err != nil {
 		if task.IsCancelled() {
 			return
 		}
@@ -198,14 +175,13 @@ func (s *BotService) buildRcloneCloneArgs(remoteName, driveID, rawDest, name, co
 			driveID,
 			dest,
 			"--config", configPath,
-			"-o", "drive-acknowledge-abuse=true",
-			"-o", "drive-description=Mirrored by Zee-Mirror",
+			"--drive-acknowledge-abuse",
 		}
 	}
 	return args, dest
 }
 
-func (s *BotService) parseCloneProgress(task *Task, reader io.ReadCloser) {
+func (s *BotService) parseCloneProgress(task *Task, reader io.Reader) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Split(utils.ScanLinesWithCR)
 	lastUpdate := time.Now()

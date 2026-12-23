@@ -46,7 +46,6 @@ type FormatInfo struct {
 type FormatLister interface {
 	GetFormats(ctx context.Context, url string) (map[int]FormatInfo, error)
 	GetPlaylistMetadata(ctx context.Context, url string) (*PlaylistMetadata, error)
-	IsPlaylist(url string) bool
 }
 
 type MediaDownloader interface {

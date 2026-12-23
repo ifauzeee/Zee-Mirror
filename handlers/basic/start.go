@@ -35,21 +35,13 @@ func StartHandler(s *service.BotService, message *tgbotapi.Message) {
 
 func HelpHandler(s *service.BotService, message *tgbotapi.Message) {
 	lang := s.GetUserLanguage(message.From.ID)
-	helpText := service.GetHelpMainText(lang)
-	keyboard := service.GetHelpKeyboard(lang)
+	helpText, keyboard := helpPage(lang, "main")
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, helpText)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	if len(keyboard.InlineKeyboard) > 0 {
-		msg.ReplyMarkup = keyboard
-	}
+	msg.ReplyMarkup = keyboard
 
-	if sentMsg, err := s.Send(msg); err != nil {
+	if _, err := s.Send(msg); err != nil {
 		slog.Error("Error sending help message", "error", err)
-		msg.ParseMode = ""
-		msg.Text = "📖 Panduan Bantuan\n\nSilakan pilih kategori di bawah:"
-		_, _ = s.Send(msg)
-	} else {
-		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
 	}
 }

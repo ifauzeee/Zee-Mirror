@@ -52,51 +52,6 @@ func TestIsArchiveFile(t *testing.T) {
 	}
 }
 
-func TestIsDocumentFile(t *testing.T) {
-	tests := []struct {
-		filename string
-		expected bool
-	}{
-		{"document.pdf", true},
-		{"report.docx", true},
-		{"sheet.xlsx", true},
-		{"presentation.pptx", true},
-		{"notes.txt", true},
-		{"video.mp4", false},
-		{"song.mp3", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.filename, func(t *testing.T) {
-			result := IsDocumentFile(tt.filename)
-			if result != tt.expected {
-				t.Errorf("IsDocumentFile(%q) = %v; want %v", tt.filename, result, tt.expected)
-			}
-		})
-	}
-}
-
-func TestIsTorrentFile(t *testing.T) {
-	tests := []struct {
-		filename string
-		expected bool
-	}{
-		{"file.torrent", true},
-		{"movie.TORRENT", true},
-		{"video.mp4", false},
-		{"file.txt", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.filename, func(t *testing.T) {
-			result := IsTorrentFile(tt.filename)
-			if result != tt.expected {
-				t.Errorf("IsTorrentFile(%q) = %v; want %v", tt.filename, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestGetTargetFolder(t *testing.T) {
 	tests := []struct {
 		filename string

@@ -98,7 +98,11 @@ func (db *DB) GetCount(ctx context.Context) (int, error) {
 	return count, err
 }
 
+// Delete also drops what the user had scheduled, which would still run otherwise.
 func (db *DB) Delete(ctx context.Context, id int64) error {
+	if _, err := db.ExecContext(ctx, "DELETE FROM scheduled_tasks WHERE user_id = $1 AND status = 'pending'", id); err != nil {
+		return err
+	}
 	_, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", id)
 	return err
 }
