@@ -54,7 +54,7 @@ func (s *BotService) sendVideoWithThumbnail(task *Task, text string) bool {
 		if keyboard := s.buildCompletionKeyboard(snapshot); keyboard != nil {
 			photo.ReplyMarkup = *keyboard
 		}
-		sentMsg, sendErr := s.Bot.Send(photo)
+		sentMsg, sendErr := s.Send(photo)
 		if sendErr == nil {
 			task.Update(func() {
 				task.ResultMessageID = sentMsg.MessageID
@@ -109,7 +109,7 @@ func (s *BotService) sendFinalMessage(task *Task, text string) {
 	if msgID != 0 {
 		if keyboard != nil {
 			editMarkup := tgbotapi.NewEditMessageReplyMarkup(snapshot.ChatID, msgID, *keyboard)
-			if _, err := s.Bot.Send(editMarkup); err != nil {
+			if _, err := s.Send(editMarkup); err != nil {
 				slog.Debug("Failed to add keyboard to existing message", "taskID", task.ID, "error", err)
 			}
 		}
@@ -117,14 +117,14 @@ func (s *BotService) sendFinalMessage(task *Task, text string) {
 		editCaption := tgbotapi.NewEditMessageCaption(snapshot.ChatID, msgID, text)
 		editCaption.ParseMode = MarkdownV2
 
-		if _, err := s.Bot.Send(editCaption); err == nil {
+		if _, err := s.Send(editCaption); err == nil {
 			return
 		}
 
 		editText := tgbotapi.NewEditMessageText(snapshot.ChatID, msgID, text)
 		editText.ParseMode = MarkdownV2
 
-		if _, err := s.Bot.Send(editText); err == nil {
+		if _, err := s.Send(editText); err == nil {
 			return
 		}
 
@@ -137,7 +137,7 @@ func (s *BotService) sendFinalMessage(task *Task, text string) {
 		msg.ReplyMarkup = *keyboard
 	}
 
-	if sentMsg, err := s.Bot.Send(msg); err == nil {
+	if sentMsg, err := s.Send(msg); err == nil {
 		task.Update(func() {
 			task.ResultMessageID = sentMsg.MessageID
 		})

@@ -75,7 +75,7 @@ func (s *Server) processWebhookUpdate(update tgbotapi.Update) {
 					"Anda belum terautentikasi untuk menggunakan bot ini.\nSilakan hubungi Owner untuk mendapatkan akses."))
 			msg.ParseMode = tgbotapi.ModeMarkdownV2
 			msg.ReplyParameters.MessageID = update.Message.MessageID
-			_, _ = s.Service.Bot.Send(msg)
+			_, _ = s.Service.Send(msg)
 			return
 		}
 		s.Router.HandleMessage(update.Message)
@@ -120,9 +120,7 @@ func (s *Server) SetupWebhook() error {
 
 	webhookConfig.AllowedUpdates = []string{"message", "callback_query"}
 
-	if s.Service.Config.WebhookSecret != "" {
-		slog.Info("Webhook secret token configured for server-side validation")
-	}
+	webhookConfig.SecretToken = s.Service.Config.WebhookSecret
 
 	_, err = s.Service.Bot.Request(webhookConfig)
 	if err != nil {

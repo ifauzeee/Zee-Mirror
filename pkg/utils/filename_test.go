@@ -50,3 +50,11 @@ func TestGetFileNameFromURL(t *testing.T) {
 		})
 	}
 }
+
+func TestSanitizeFileName_LongExtension(t *testing.T) {
+	for _, name := range []string{"a." + strings.Repeat("x", 250), strings.Repeat("a", 250) + ".mkv"} {
+		if got := SanitizeFileName(name); len(got) != 200 {
+			t.Errorf("length = %d, want 200", len(got))
+		}
+	}
+}

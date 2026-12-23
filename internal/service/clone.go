@@ -32,14 +32,14 @@ func (s *BotService) HandleClone(message *tgbotapi.Message, args string) {
 	if url == "" {
 		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nBerikan URL Google Drive untuk di\\-clone\\.")
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
 	if !strings.Contains(url, "drive.google.com") && !strings.Contains(url, "docs.google.com") && !strings.Contains(url, "drive.usercontent.google.com") {
 		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nURL bukan link Google Drive yang valid\\.")
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -129,14 +129,14 @@ func (s *BotService) cloneWithRclone(task *Task) {
 	s.parseCloneProgress(task, stderr)
 
 	if err := cmd.Wait(); err != nil {
-		if task.Status == StatusCancelled {
+		if task.IsCancelled() {
 			return
 		}
 		s.failTask(task, fmt.Sprintf("rclone clone failed: %v", err))
 		return
 	}
 
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		return
 	}
 

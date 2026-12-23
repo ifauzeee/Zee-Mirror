@@ -52,6 +52,11 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 		if message.ReplyToMessage != nil {
 			replyID = message.ReplyToMessage.MessageID
 		}
+		if _, dest2, ok := strings.Cut(utils.ExtractDest(args), "|"); ok && !strings.Contains(dest2, ":") {
+			// Without ":" rclone would copy the file to a folder on this server.
+			s.Reply(message, service.GetErrorMessage("INVALID FORMAT", "Tujuan kedua harus berbentuk `remote:/folder`"))
+			return
+		}
 		task, err := s.TaskManager.CreateTask(service.TypeMirror, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false)
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
@@ -73,7 +78,7 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 				fmt.Sprintf("Task: `%s`\nFile: `%s`",
 					task.ID, utils.EscapeMarkdownV2(fileName))))
 		confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		if _, err := s.Bot.Send(confirmMsg); err != nil {
+		if _, err := s.Send(confirmMsg); err != nil {
 			slog.Error("Failed to send mirror confirmation", "error", err, "taskID", task.ID)
 		}
 
@@ -85,7 +90,7 @@ func HandleMirror(s *service.BotService, message *tgbotapi.Message, args string)
 	lang := s.GetUserLanguage(message.From.ID)
 	msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "reply_required"))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -106,7 +111,7 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -132,6 +137,11 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 		if message.ReplyToMessage != nil {
 			replyID = message.ReplyToMessage.MessageID
 		}
+		if _, dest2, ok := strings.Cut(utils.ExtractDest(args), "|"); ok && !strings.Contains(dest2, ":") {
+			// Without ":" rclone would copy the file to a folder on this server.
+			s.Reply(message, service.GetErrorMessage("INVALID FORMAT", "Tujuan kedua harus berbentuk `remote:/folder`"))
+			return
+		}
 		task, err := s.TaskManager.CreateTask(service.TypeLeech, url, fileName, message.Chat.ID, message.MessageID, replyID, message.From.ID, zip, unzip, password, quality, 0, "", false)
 		if err != nil {
 			s.HandleCreateTaskError(message.Chat.ID, message.MessageID, err)
@@ -153,7 +163,7 @@ func HandleLeech(s *service.BotService, message *tgbotapi.Message, args string) 
 				fmt.Sprintf("Task: `%s`\nFile: `%s`",
 					task.ID, utils.EscapeMarkdownV2(fileName))))
 		confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		if _, err := s.Bot.Send(confirmMsg); err != nil {
+		if _, err := s.Send(confirmMsg); err != nil {
 			slog.Error("Failed to send leech confirmation", "error", err, "taskID", task.ID)
 		}
 

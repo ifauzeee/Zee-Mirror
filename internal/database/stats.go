@@ -119,18 +119,18 @@ func (db *DB) GetUserTodayStats(ctx context.Context, userID int64) (*DailyStats,
 }
 
 func (db *DB) GetWeeklyStats(ctx context.Context) ([]DailyStats, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	start := now.AddDate(0, 0, -6).Format("2006-01-02")
 	end := now.AddDate(0, 0, 1).Format("2006-01-02")
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT COALESCE(DATE(created_at), 'unknown') as day,
+		SELECT `+db.dayExpr()+` as day,
 			COUNT(*) as total,
 			COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed,
 			COUNT(CASE WHEN status = 'failed' THEN 1 END) as failed,
 			COALESCE(SUM(CASE WHEN status = 'completed' THEN total_size ELSE 0 END), 0) as bandwidth
 		FROM tasks WHERE created_at >= $1 AND created_at < $2
-		GROUP BY DATE(created_at) ORDER BY day
+		GROUP BY 1 ORDER BY day
 	`, start, end)
 	if err != nil {
 		slog.Error("Database error in GetWeeklyStats", "error", err)
@@ -171,18 +171,18 @@ func (db *DB) GetWeeklyStats(ctx context.Context) ([]DailyStats, error) {
 }
 
 func (db *DB) GetMonthlyStats(ctx context.Context) ([]DailyStats, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	start := now.AddDate(0, 0, -29).Format("2006-01-02")
 	end := now.AddDate(0, 0, 1).Format("2006-01-02")
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT COALESCE(DATE(created_at), 'unknown') as day,
+		SELECT `+db.dayExpr()+` as day,
 			COUNT(*) as total,
 			COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed,
 			COUNT(CASE WHEN status = 'failed' THEN 1 END) as failed,
 			COALESCE(SUM(CASE WHEN status = 'completed' THEN total_size ELSE 0 END), 0) as bandwidth
 		FROM tasks WHERE created_at >= $1 AND created_at < $2
-		GROUP BY DATE(created_at) ORDER BY day
+		GROUP BY 1 ORDER BY day
 	`, start, end)
 	if err != nil {
 		slog.Error("Database error in GetMonthlyStats", "error", err)

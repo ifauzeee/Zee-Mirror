@@ -8,7 +8,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 	"zee-mirror/internal/config"
@@ -274,9 +276,7 @@ func (tm *TaskManager) cleanupTerminalTasks() {
 	for _, id := range toRemove {
 		delete(tm.Tasks, id)
 	}
-	tm.Mu.Unlock()
 
-	tm.StatusMu.Lock()
 	for chatID := range tm.LastStatusMsg {
 		if _, ok := activeChats[chatID]; !ok {
 			delete(tm.LastStatusMsg, chatID)
@@ -286,9 +286,7 @@ func (tm *TaskManager) cleanupTerminalTasks() {
 			delete(tm.LastTasksCount, chatID)
 		}
 	}
-	tm.StatusMu.Unlock()
 
-	tm.Mu.Lock()
 	for gid := range tm.YTDLPSessions {
 		if _, exists := tm.Tasks[gid]; !exists {
 			delete(tm.YTDLPSessions, gid)
@@ -368,6 +366,11 @@ func (tm *TaskManager) validateTaskConstraints(url, quality string, userID int64
 	return nil
 }
 
+// newTaskID has no "-": Telegram ends a command there, which broke the /cancel_<id> links.
+func newTaskID() string {
+	return strings.ReplaceAll(uuid.New().String(), "-", "")[:12]
+}
+
 func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatID int64, msgID, replyID int, userID int64, zip, unzip bool, password, quality string, expectedTotalSize int64, subtitleLangs string, hardsub bool) (*Task, error) {
 	if err := tm.validateTaskConstraints(url, quality, userID); err != nil {
 		return nil, err
@@ -378,7 +381,7 @@ func (tm *TaskManager) CreateTask(taskType TaskType, url, fileName string, chatI
 
 	task := &Task{
 		Task: domain.Task{
-			ID:             uuid.New().String()[:12],
+			ID:             newTaskID(),
 			Type:           taskType,
 			Status:         StatusQueued,
 			URL:            url,
@@ -428,7 +431,7 @@ func (tm *TaskManager) CreatePlaylistParentTask(title, url string, chatID int64,
 
 	task := &Task{
 		Task: domain.Task{
-			ID:            uuid.New().String()[:12],
+			ID:            newTaskID(),
 			Type:          TypePlaylist,
 			Status:        StatusDownloading,
 			URL:           url,
@@ -560,7 +563,9 @@ func (tm *TaskManager) GetTaskByGID(gid string) *Task {
 	tm.Mu.RLock()
 	defer tm.Mu.RUnlock()
 	for _, task := range tm.Tasks {
-		if task.GID == gid {
+		var match bool
+		task.Read(func() { match = gid != "" && task.GID == gid })
+		if match {
 			return task
 		}
 	}
@@ -680,11 +685,7 @@ func (tm *TaskManager) worker(_ int) {
 			tm.ActiveCount++
 			tm.Mu.Unlock()
 
-			tm.Wg.Add(1)
-			if tm.ProcessTaskFunc != nil {
-				tm.ProcessTaskFunc(task)
-			}
-			tm.Wg.Done()
+			tm.runTask(task)
 
 			<-tm.Semaphore
 
@@ -692,6 +693,21 @@ func (tm *TaskManager) worker(_ int) {
 			tm.ActiveCount--
 			tm.Mu.Unlock()
 		}
+	}
+}
+
+// runTask turns a panic into a failed task, so one bad task cannot stop the whole bot.
+func (tm *TaskManager) runTask(task *Task) {
+	tm.Wg.Add(1)
+	defer tm.Wg.Done()
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("Task processing panicked", "taskID", task.ID, "panic", r, "stack", string(debug.Stack()))
+			task.SetError("Internal error")
+		}
+	}()
+	if tm.ProcessTaskFunc != nil {
+		tm.ProcessTaskFunc(task)
 	}
 }
 
@@ -843,11 +859,11 @@ func (s *BotService) HandleConfirmCallback(callback *tgbotapi.CallbackQuery, par
 		text := "✅ *Dikonfirmasi*"
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 	case "no":
 		text := "❌ *Dibatalkan*"
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 	}
 }

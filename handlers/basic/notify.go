@@ -38,9 +38,9 @@ func HandleNotify(s *service.BotService, m *tgbotapi.Message, args string) {
 		n, utils.EscapeMarkdownV2Code(arg))
 	detail := tgbotapi.NewMessage(m.Chat.ID, text)
 	detail.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(detail)
+	_, _ = s.Send(detail)
 }
 
 func notifyReply(s *service.BotService, m *tgbotapi.Message, text string) {
-	_, _ = s.Bot.Send(tgbotapi.NewMessage(m.Chat.ID, text))
+	_, _ = s.Send(tgbotapi.NewMessage(m.Chat.ID, text))
 }

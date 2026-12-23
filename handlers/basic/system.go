@@ -21,7 +21,7 @@ func HandlePing(s *service.BotService, message *tgbotapi.Message) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, "🏓 *Pinging\\.\\.\\.*")
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		return
 	}
@@ -31,13 +31,13 @@ func HandlePing(s *service.BotService, message *tgbotapi.Message) {
 	text := fmt.Sprintf("🏓 *Pong\\!* `%v`", elapsed.Round(time.Millisecond))
 	editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sentMsg.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 	msg := tgbotapi.NewMessage(message.Chat.ID, "🚀 *Running Speedtest\\.\\.\\.*")
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	sentMsg, err := s.Bot.Send(msg)
+	sentMsg, err := s.Send(msg)
 	if err != nil {
 		return
 	}
@@ -49,7 +49,7 @@ func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 			text := fmt.Sprintf("❌ *Speedtest Error*\n\n`%s`", utils.EscapeMarkdownV2Code(err.Error()))
 			editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sentMsg.MessageID, text)
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Bot.Send(editMsg)
+			_, _ = s.Send(editMsg)
 			return
 		}
 
@@ -80,11 +80,11 @@ func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 			msg := tgbotapi.NewPhoto(message.Chat.ID, tgbotapi.FileBytes{Name: "speedtest.png", Bytes: chartBytes})
 			msg.Caption = result.String()
 			msg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Bot.Send(msg)
+			_, _ = s.Send(msg)
 		} else {
 			editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sentMsg.MessageID, result.String())
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Bot.Send(editMsg)
+			_, _ = s.Send(editMsg)
 		}
 	}()
 }
@@ -99,7 +99,7 @@ func HandleSystem(s *service.BotService, message *tgbotapi.Message) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
@@ -112,7 +112,7 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text)
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleLogs(s *service.BotService, message *tgbotapi.Message, _ string) {
@@ -150,7 +150,7 @@ func HandleLogs(s *service.BotService, message *tgbotapi.Message, _ string) {
 	file.Caption = fmt.Sprintf("📝 *Application Logs:* `%s`", utils.EscapeMarkdownV2(tempFileName))
 	file.ParseMode = tgbotapi.ModeMarkdownV2
 
-	_, err = s.Bot.Send(file)
+	_, err = s.Send(file)
 	if err != nil {
 		s.Reply(message, service.GetErrorMessage("SEND ERROR", fmt.Sprintf("Gagal mengirim file: %v", err)))
 	}
@@ -171,7 +171,7 @@ func HandleSystemCallback(s *service.BotService, callback *tgbotapi.CallbackQuer
 
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔄 Refreshed"))
 
 	case "detailed":
@@ -180,7 +180,7 @@ func HandleSystemCallback(s *service.BotService, callback *tgbotapi.CallbackQuer
 
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📊 Detailed view"))
 
 	case "logs":

@@ -16,7 +16,6 @@ import (
 	"zee-mirror/pkg/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
-	"github.com/google/uuid"
 )
 
 type BatchTask struct {
@@ -131,14 +130,14 @@ func (s *BotService) HandleBatch(message *tgbotapi.Message, args string) {
 	if len(options.URLs) == 0 {
 		msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nTidak ada URL valid yang ditemukan\\.\n\nGunakan `/batch` untuk melihat cara penggunaan\\.")
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
 	if !options.ZipAll {
 		msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔄 *Creating %d regular tasks\\.\\.\\.*", len(options.URLs)))
 		msg.ParseMode = MarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 
 		for _, url := range options.URLs {
 			fileName := utils.GetFileNameFromURL(url)
@@ -203,13 +202,13 @@ URL3
 ✅ Progress tracking per\\-file dan total`
 	msg := tgbotapi.NewMessage(chatID, helpText)
 	msg.ParseMode = MarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func (s *BotService) createBatchTask(name string, urls []string, chatID int64, msgID int, userID int64, zipAll bool, password string, priority int) *BatchTask {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	batchID := uuid.New().String()[:12]
+	batchID := newTaskID()
 	downloadDir := filepath.Join(s.TaskManager.DownloadDir, "batch_"+batchID)
 
 	batch := &BatchTask{
@@ -437,7 +436,7 @@ func (s *BotService) downloadBatchItem(batch *BatchTask, task *Task) error {
 	cmd := execCommand(ctx, "aria2c", args...)
 	output, err := cmd.CombinedOutput()
 
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		return fmt.Errorf("%w", domain.ErrTaskCancelled)
 	}
 
@@ -489,7 +488,7 @@ func (s *BotService) zipBatchResults(batch *BatchTask) error {
 
 	if batch.Password != "" {
 		args = append(args, "-p"+batch.Password)
-		args = append(args, "-mhe=on")
+		args = append(args, "-mem=AES256")
 	}
 
 	ctx, cancel := context.WithCancel(batch.Ctx)
@@ -498,7 +497,7 @@ func (s *BotService) zipBatchResults(batch *BatchTask) error {
 	cmd := execCommand(ctx, "7z", args...)
 	output, err := cmd.CombinedOutput()
 
-	if batch.Status == StatusCancelled {
+	if batch.isCancelled() {
 		return fmt.Errorf("%w", domain.ErrTaskCancelled)
 	}
 
@@ -553,7 +552,7 @@ func (s *BotService) uploadBatchResults(batch *BatchTask) error {
 	cmd := execCommand(ctx, "rclone", args...)
 	output, err := cmd.CombinedOutput()
 
-	if batch.Status == StatusCancelled {
+	if batch.isCancelled() {
 		return fmt.Errorf("%w", domain.ErrTaskCancelled)
 	}
 
@@ -604,7 +603,7 @@ func (s *BotService) sendBatchCompletionMessage(batch *BatchTask) {
 	msg := tgbotapi.NewMessage(batch.ChatID, text)
 	msg.ParseMode = MarkdownV2
 
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func (s *BotService) cleanupBatch(batch *BatchTask) {
@@ -653,6 +652,10 @@ func (s *BotService) HandleBatchCallback(callback *tgbotapi.CallbackQuery, parts
 		s.updateBatchStatus(batch)
 
 	case "cancel":
+		if !s.canManage(callback.From.ID, batch.UserID) {
+			_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Hanya pemilik batch atau Admin"))
+			return
+		}
 		batch.Cancel()
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🚫 Batch cancelled"))
 		s.updateBatchStatus(batch)
@@ -663,6 +666,12 @@ func (s *BotService) HandleBatchCallback(callback *tgbotapi.CallbackQuery, parts
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "Closed"))
 		return
 	}
+}
+
+func (b *BatchTask) isCancelled() bool {
+	b.Mu.RLock()
+	defer b.Mu.RUnlock()
+	return b.Status == StatusCancelled
 }
 
 func (b *BatchTask) SetStatus(status TaskStatus) {
@@ -700,6 +709,20 @@ func (b *BatchTask) Cancel() bool {
 	b.Status = StatusCancelled
 	b.CompletedAt = time.Now()
 	return true
+}
+
+func (m *BatchManager) subTaskOwner(taskID string) (userID int64, found bool) {
+	m.Mu.RLock()
+	defer m.Mu.RUnlock()
+
+	for _, batch := range m.Batches {
+		for _, sub := range batch.SubTasks {
+			if sub.ID == taskID {
+				return batch.UserID, true
+			}
+		}
+	}
+	return 0, false
 }
 
 func (m *BatchManager) CancelSubTask(taskID string) bool {

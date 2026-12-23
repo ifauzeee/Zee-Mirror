@@ -30,7 +30,7 @@ func HandleDashboardCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &keyboard
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 }
 
@@ -63,7 +63,7 @@ func handleDashboardAction(s *service.BotService, callback *tgbotapi.CallbackQue
 		if len(kb.InlineKeyboard) > 0 {
 			editMsg.ReplyMarkup = &kb
 		}
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 	case "close":
 		deleteMsg := tgbotapi.NewDeleteMessage(callback.Message.Chat.ID, callback.Message.MessageID)
@@ -94,7 +94,7 @@ func handleStatusFromCallback(s *service.BotService, callback *tgbotapi.Callback
 		content := service.GetErrorMessage("STATUS", "Tidak ada task aktif.")
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, content)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📭 Empty"))
 		return
 	}
@@ -107,7 +107,7 @@ func handleStatusFromCallback(s *service.BotService, callback *tgbotapi.Callback
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeHTML
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🔄 Updated"))
 }
 
@@ -115,21 +115,21 @@ func handlePingFromCallback(s *service.BotService, callback *tgbotapi.CallbackQu
 	start := time.Now()
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, "🏓 *Pinging\\.\\.\\.*")
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 
 	elapsed := time.Since(start)
 	text := fmt.Sprintf("🏓 *Pong\\!* `%v`", elapsed.Round(time.Millisecond))
 
 	finalEdit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	finalEdit.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(finalEdit)
+	_, _ = s.Send(finalEdit)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🏓 Pong!"))
 }
 
 func handleSpeedFromCallback(s *service.BotService, callback *tgbotapi.CallbackQuery) {
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, "🚀 *Running Speedtest\\.\\.\\.*")
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 
 	go func() {
 		cmd := execCommand(context.Background(), "speedtest-cli", "--simple")
@@ -150,7 +150,7 @@ func handleSpeedFromCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 
 		finalEdit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		finalEdit.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(finalEdit)
+		_, _ = s.Send(finalEdit)
 	}()
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🚀 Testing speed..."))
 }
@@ -171,7 +171,7 @@ func handleStatsFromCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📊 Statistics"))
 }
 
@@ -195,7 +195,7 @@ func handleStoragesFromCallback(s *service.BotService, callback *tgbotapi.Callba
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "💾 Storages"))
 }
 
@@ -205,7 +205,7 @@ func handleSystemFromCallback(s *service.BotService, callback *tgbotapi.Callback
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🖥️ System"))
 }
 
@@ -215,14 +215,14 @@ func handleDriveListFromCallback(s *service.BotService, callback *tgbotapi.Callb
 
 	loadingMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, "🔍 *Memuat daftar file\\.\\.\\.*")
 	loadingMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(loadingMsg)
+	_, _ = s.Send(loadingMsg)
 
 	files, err := s.ListDriveFiles(path)
 	if err != nil {
 		text := fmt.Sprintf("❌ *Gagal memuat daftar file*\n\nError: %s", utils.EscapeMarkdownV2(err.Error()))
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		return
 	}
 
@@ -230,7 +230,7 @@ func handleDriveListFromCallback(s *service.BotService, callback *tgbotapi.Callb
 
 	finalEdit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	finalEdit.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(finalEdit)
+	_, _ = s.Send(finalEdit)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "📁 Drive List"))
 }
 
@@ -251,7 +251,7 @@ func sendMediaMenu(s *service.BotService, callback *tgbotapi.CallbackQuery) {
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 	_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "🎵 Media Menu"))
 }
 

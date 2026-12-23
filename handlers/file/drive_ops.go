@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 	"zee-mirror/internal/service"
@@ -15,8 +16,18 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
+// hasParentRef reports whether a path could leave the bot's folder through "..".
+func hasParentRef(p string) bool {
+	return slices.Contains(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), "..")
+}
+
+func denyAccess(s *service.BotService, message *tgbotapi.Message) {
+	s.Reply(message, "❌ *Akses Ditolak*")
+}
+
 func HandleDriveMkdir(s *service.BotService, message *tgbotapi.Message, args string) {
-	if !s.IsAuthorized(message.From.ID) {
+	if !s.IsAdmin(message.From.ID) || hasParentRef(args) {
+		denyAccess(s, message)
 		return
 	}
 	if args == "" {
@@ -57,11 +68,12 @@ func HandleDriveDelete(s *service.BotService, message *tgbotapi.Message, args st
 		fmt.Sprintf("⚠️ *Konfirmasi Hapus*\n\nAnda yakin ingin menghapus:\n📁 `%s`\\?",
 			utils.EscapeMarkdownV2(targetPath)))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleDriveMove(s *service.BotService, message *tgbotapi.Message, args string) {
-	if !s.IsAuthorized(message.From.ID) {
+	if !s.IsAdmin(message.From.ID) || hasParentRef(args) {
+		denyAccess(s, message)
 		return
 	}
 
@@ -94,6 +106,10 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 	if !s.IsAuthorized(message.From.ID) {
 		return
 	}
+	if hasParentRef(args) {
+		denyAccess(s, message)
+		return
+	}
 
 	if args == "" {
 		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/share nama_file`")
@@ -104,7 +120,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🔗 *Generating share link\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, _ := s.Bot.Send(statusMsg)
+	sent, _ := s.Send(statusMsg)
 
 	var link string
 	if s.Config.IndexURL != "" {
@@ -144,7 +160,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 			editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sent.MessageID,
 				fmt.Sprintf("❌ *Gagal generate link*\n\nError: %s", utils.EscapeMarkdownV2(err.Error())))
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-			_, _ = s.Bot.Send(editMsg)
+			_, _ = s.Send(editMsg)
 			return
 		}
 		link = strings.TrimSpace(string(output))
@@ -156,7 +172,7 @@ func HandleDriveShare(s *service.BotService, message *tgbotapi.Message, args str
 
 	editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sent.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -170,7 +186,7 @@ func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args st
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🔍 *Mencari file\\.\\.\\.*")
 	statusMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, _ := s.Bot.Send(statusMsg)
+	sent, _ := s.Send(statusMsg)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -188,7 +204,7 @@ func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args st
 		editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sent.MessageID,
 			fmt.Sprintf("❌ *Gagal mencari file*\n\nError: %s", utils.EscapeMarkdownV2(err.Error())))
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		return
 	}
 
@@ -197,7 +213,7 @@ func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args st
 		editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sent.MessageID,
 			"❌ *Gagal parsing hasil pencarian*")
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		return
 	}
 
@@ -214,7 +230,7 @@ func HandleDriveSearch(s *service.BotService, message *tgbotapi.Message, args st
 	editMsg := tgbotapi.NewEditMessageText(message.Chat.ID, sent.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &keyboard
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func formatSearchResults(query string, files []service.DriveFile) string {

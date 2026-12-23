@@ -182,7 +182,7 @@ func (s *BotService) HandleRecover(message *tgbotapi.Message) {
 
 	statusMsg := tgbotapi.NewMessage(message.Chat.ID, "🔄 *Recovering tasks\\.\\.\\.*")
 	statusMsg.ParseMode = MarkdownV2
-	sent, _ := s.Bot.Send(statusMsg)
+	sent, _ := s.Send(statusMsg)
 
 	recovery := NewTaskRecovery(s.DB, s.TaskManager)
 	if err := recovery.RecoverIncompleteTasks(); err != nil {

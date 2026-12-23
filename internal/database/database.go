@@ -106,6 +106,15 @@ func (db *DB) nowExpr() string {
 	return "datetime('now')"
 }
 
+// dayExpr is the UTC day a task was created. SQLite holds Go's time format, which DATE() cannot read,
+// but it always starts with the day.
+func (db *DB) dayExpr() string {
+	if db.driver == "postgres" {
+		return "to_char(created_at, 'YYYY-MM-DD')"
+	}
+	return "substr(created_at, 1, 10)"
+}
+
 func (db *DB) nowMinusExpr(duration string) string {
 	if db.driver == "postgres" {
 		return fmt.Sprintf("NOW() - INTERVAL '%s'", duration)

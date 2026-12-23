@@ -364,8 +364,8 @@ func GetHelpSetStorage() string {
 	return service.HelpDetailMessage(
 		"⚙️ SET STORAGE",
 		"Mengatur storage aktif untuk proses Mirror/Clone\\.",
-		"• `/setstorage <nama\\>` ─ Set storage",
-		"`/setstorage gdrive`",
+		"• `/setstorage <nama:/folder\\>` ─ Set storage",
+		"`/setstorage gdrive:/MirrorBot`",
 		"",
 	)
 }

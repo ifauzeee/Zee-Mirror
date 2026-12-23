@@ -109,7 +109,7 @@ func HandleStorages(s *service.BotService, message *tgbotapi.Message) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, text.String())
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func HandleStorageCallback(s *service.BotService, callback *tgbotapi.CallbackQuery, parts []string) {
@@ -143,7 +143,7 @@ func handleStorageSelect(s *service.BotService, callback *tgbotapi.CallbackQuery
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName, path string) {
@@ -191,7 +191,7 @@ func handleStorageBrowse(s *service.BotService, callback *tgbotapi.CallbackQuery
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func handleStorageInfo(s *service.BotService, callback *tgbotapi.CallbackQuery, storageName string) {
@@ -226,7 +226,7 @@ func handleStorageInfo(s *service.BotService, callback *tgbotapi.CallbackQuery, 
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text.String())
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func HandleSetStorage(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -235,12 +235,13 @@ func HandleSetStorage(s *service.BotService, message *tgbotapi.Message, args str
 		return
 	}
 
-	if args == "" {
+	// Without ":" rclone treats the name as a folder on this server.
+	remoteName, _, ok := strings.Cut(args, ":")
+	if !ok {
 		s.Reply(message, "⚠️ *Format Salah*\n\nGunakan: `/setstorage remote:/path`\n\nContoh: `/setstorage gdrive:/MyMirror`")
 		return
 	}
 
-	remoteName := strings.Split(args, ":")[0]
 	providers, err := GetAvailableStorages(s)
 	if err != nil {
 		s.Reply(message, "❌ *Gagal validasi storage*")

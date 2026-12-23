@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,6 +153,9 @@ func RemoveUserHandler(s *service.BotService, message *tgbotapi.Message, args st
 		s.Reply(message, service.GetErrorMessage("ERROR", "Tidak bisa menghapus Owner\\."))
 		return
 	}
+	if denyAdminChange(s, message, targetID, "") {
+		return
+	}
 
 	ctx := context.Background()
 	err := s.DB.Delete(ctx, targetID)
@@ -161,6 +165,15 @@ func RemoveUserHandler(s *service.BotService, message *tgbotapi.Message, args st
 	}
 
 	s.Reply(message, service.GetSuccessMessage("USER REMOVED", fmt.Sprintf("Pengguna `%d` telah dihapus dari database\\.", targetID)))
+}
+
+// denyAdminChange stops an admin from adding, demoting or removing admins; only the owner may.
+func denyAdminChange(s *service.BotService, message *tgbotapi.Message, targetID int64, newRole string) bool {
+	if s.IsOwner(message.From.ID) || (newRole != service.RoleAdmin && !s.IsAdmin(targetID)) {
+		return false
+	}
+	s.Reply(message, service.GetErrorMessage("ACCESS DENIED", "Hanya Owner yang bisa mengubah Admin\\."))
+	return true
 }
 
 func SetRoleHandler(s *service.BotService, message *tgbotapi.Message, args string) {
@@ -186,6 +199,15 @@ func SetRoleHandler(s *service.BotService, message *tgbotapi.Message, args strin
 		role = parts[1]
 	} else if message.ReplyToMessage != nil && len(parts) > 0 {
 		role = parts[0]
+	}
+
+	role = strings.ToLower(role)
+	if !slices.Contains([]string{service.RoleAdmin, service.RoleAuthorized, "user"}, role) {
+		s.Reply(message, service.GetErrorMessage("INVALID ROLE", "Pilihan role: `admin`, `authorized`, atau `user`"))
+		return
+	}
+	if denyAdminChange(s, message, targetID, role) {
+		return
 	}
 
 	ctx := context.Background()
@@ -271,6 +293,9 @@ func SetExpireHandler(s *service.BotService, message *tgbotapi.Message, args str
 	targetID, _ := parseUserArgs(message, args)
 	if targetID == 0 {
 		s.Reply(message, service.GetErrorMessage("INVALID FORMAT", "Gunakan: /setexpire ID <days> atau reply dengan <days>\\."))
+		return
+	}
+	if denyAdminChange(s, message, targetID, "") {
 		return
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func HandleYTDLP(s *service.BotService, message *tgbotapi.Message, args string) 
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -62,7 +63,7 @@ func HandleYTDLPLeech(s *service.BotService, message *tgbotapi.Message, args str
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -97,7 +98,7 @@ func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args s
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_url"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		if sentMsg, err := s.Bot.Send(msg); err == nil {
+		if sentMsg, err := s.Send(msg); err == nil {
 			s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 30*time.Second)
 		}
 		return
@@ -125,13 +126,24 @@ func handleYTDLPGeneric(s *service.BotService, message *tgbotapi.Message, args s
 	slog.Info("YTDLP task created", "taskID", task.ID, "type", taskType, "url", url, "fileName", fileName)
 }
 
-func isYTDLPPlaylist(url string) bool {
-	return (strings.Contains(url, "/@") ||
-		strings.Contains(url, "/channel/") ||
-		strings.Contains(url, "/c/") ||
-		strings.Contains(url, "/user/") ||
-		strings.Contains(url, "/playlist?") ||
-		strings.Contains(url, "&list=")) && !strings.Contains(url, "watch?v=")
+func isYTDLPPlaylist(rawURL string) bool {
+	if strings.Contains(rawURL, "watch?v=") {
+		return false
+	}
+	if strings.Contains(rawURL, "/playlist?") || strings.Contains(rawURL, "&list=") {
+		return true
+	}
+	// Other sites use these paths for single videos, e.g. tiktok.com/@name/video/123.
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Hostname() != "youtube.com" && !strings.HasSuffix(u.Hostname(), ".youtube.com")) {
+		return false
+	}
+	for _, p := range []string{"/@", "/channel/", "/c/", "/user/"} {
+		if strings.HasPrefix(u.Path, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password string, taskType service.TaskType) {
@@ -139,12 +151,12 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url,
 	if isYTDLPPlaylist(url) {
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_playlist_error"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		sentMsg, _ := s.Bot.Send(msg)
+		sentMsg, _ := s.Send(msg)
 		s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 15*time.Second)
 		return
 	}
 
-	statusMsg, _ := s.Bot.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
+	statusMsg, _ := s.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -170,7 +182,7 @@ func showYTDLPQualityMenu(s *service.BotService, message *tgbotapi.Message, url,
 	editMsg := tgbotapi.NewEditMessageText(statusMsg.Chat.ID, statusMsg.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &keyboard
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 }
 
 func getSortedHeights(resMap map[int]downloader.FormatInfo) []int {
@@ -260,7 +272,7 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 	fileName := session.FileName
 
 	if err := s.CheckQuota(callback.From.ID); err != nil {
-		_, _ = s.Bot.Send(tgbotapi.NewMessage(callback.Message.Chat.ID, GetErrorMessage("QUOTA EXCEEDED", err.Error())))
+		_, _ = s.Send(tgbotapi.NewMessage(callback.Message.Chat.ID, GetErrorMessage("QUOTA EXCEEDED", err.Error())))
 		return
 	}
 
@@ -275,7 +287,7 @@ func YTDLPQualityCallbackHandler(s *service.BotService, callback *tgbotapi.Callb
 
 func handleYTDLPPlaylist(s *service.BotService, message *tgbotapi.Message, url, name string, zip bool, password, quality, subs string, hardsub bool, taskType service.TaskType) {
 	lang := s.GetUserLanguage(message.From.ID)
-	statusMsg, _ := s.Bot.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
+	statusMsg, _ := s.Send(tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "ytdlp_analysis")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

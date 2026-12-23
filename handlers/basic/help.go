@@ -62,7 +62,7 @@ func HandleHelpCallback(s *service.BotService, callback *tgbotapi.CallbackQuery,
 		content := service.GetWelcomeMessage(lang, callback.From.FirstName)
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, content)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 		return
 
@@ -108,7 +108,7 @@ func sendHelpMessage(s *service.BotService, callback *tgbotapi.CallbackQuery, te
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 	editMsg.ReplyMarkup = &kb
-	_, err := s.Bot.Send(editMsg)
+	_, err := s.Send(editMsg)
 	if err != nil {
 		slog.Error("Error editing help message", "error", err)
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, "❌ Error loading menu"))

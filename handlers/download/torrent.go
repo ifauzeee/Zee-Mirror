@@ -36,7 +36,7 @@ func HandleTorrent(s *service.BotService, message *tgbotapi.Message, args string
 		lang := s.GetUserLanguage(message.From.ID)
 		msg := tgbotapi.NewMessage(message.Chat.ID, i18n.T(lang, "invalid_magnet"))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 

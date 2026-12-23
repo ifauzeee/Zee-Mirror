@@ -52,14 +52,14 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = keyboard
 
-		sentMsg, err := s.Bot.Send(msg)
+		sentMsg, err := s.Send(msg)
 		if err != nil {
 			slog.Error("Error sending stats photo", "error", err, "userID", message.From.ID)
 
 			fallbackMsg := tgbotapi.NewMessage(message.Chat.ID, text)
 			fallbackMsg.ParseMode = tgbotapi.ModeMarkdownV2
 			fallbackMsg.ReplyMarkup = keyboard
-			if sentTextMsg, err := s.Bot.Send(fallbackMsg); err == nil {
+			if sentTextMsg, err := s.Send(fallbackMsg); err == nil {
 				s.AutoDeleteMessage(message.Chat.ID, sentTextMsg.MessageID, 60*time.Second)
 			}
 		} else {
@@ -69,12 +69,12 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 		msg := tgbotapi.NewMessage(message.Chat.ID, text)
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = keyboard
-		sentMsg, err := s.Bot.Send(msg)
+		sentMsg, err := s.Send(msg)
 		if err != nil {
 			slog.Error("Error sending stats message", "error", err, "userID", message.From.ID)
 			msg.ParseMode = ""
 			msg.Text = "❌ *Gagal memformat statistik (Markdown Error)*\n\nFallback: Manual Stats\nTotal Tasks: " + fmt.Sprint(getIntValue(stats, "total_tasks"))
-			_, _ = s.Bot.Send(msg)
+			_, _ = s.Send(msg)
 		} else {
 			s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
 		}
@@ -356,12 +356,12 @@ func HandleStatsCallback(s *service.BotService, callback *tgbotapi.CallbackQuery
 			editMsg := tgbotapi.NewEditMessageCaption(callback.Message.Chat.ID, callback.Message.MessageID, text)
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 			editMsg.ReplyMarkup = &kb
-			_, _ = s.Bot.Send(editMsg)
+			_, _ = s.Send(editMsg)
 		} else {
 			editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 			editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 			editMsg.ReplyMarkup = &kb
-			_, _ = s.Bot.Send(editMsg)
+			_, _ = s.Send(editMsg)
 		}
 	}
 }

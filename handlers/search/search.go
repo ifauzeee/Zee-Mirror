@@ -96,7 +96,7 @@ func HandleSearch(s *service.BotService, message *tgbotapi.Message, args string)
 	if !isSearchAll {
 		msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔍 *Pencarian:* `%s`\n\nPilih provider torrent untuk mulai mencari:", utils.EscapeMarkdownV2(query)))
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(msg)
+		_, _ = s.Send(msg)
 		return
 	}
 
@@ -114,7 +114,7 @@ func HandleSearch(s *service.BotService, message *tgbotapi.Message, args string)
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf("🔍 *Mencari* `%s` di semua sumber\\.\\.\\.", utils.EscapeMarkdownV2(query)))
 	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	sent, err := s.Bot.Send(msg)
+	sent, err := s.Send(msg)
 	if err != nil {
 		slog.Error("Failed to send initial search message", "error", err)
 		return
@@ -172,7 +172,7 @@ func HandleSearchCallback(s *service.BotService, callback *tgbotapi.CallbackQuer
 
 	editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, fmt.Sprintf("🔍 Mencari `%s` • *%s*...", utils.EscapeMarkdownV2(query), provider))
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Bot.Send(editMsg)
+	_, _ = s.Send(editMsg)
 
 	var results []Result
 	slog.Info("Torrent search initiated", "provider", provider, "query", query)
@@ -212,7 +212,7 @@ func HandleSearchCallback(s *service.BotService, callback *tgbotapi.CallbackQuer
 
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
-		_, _ = s.Bot.Send(editMsg)
+		_, _ = s.Send(editMsg)
 		return
 	}
 
@@ -283,14 +283,14 @@ func showSearchResults(s *service.BotService, chatID int64, messageID int, sessi
 	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, text)
 	editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 
-	if _, err := s.Bot.Send(editMsg); err != nil {
+	if _, err := s.Send(editMsg); err != nil {
 		slog.Warn("Search results markdown error, using fallback", "error", err)
 		fallbackText := fmt.Sprintf("🔍 Hasil Pencarian (%s): %s\n\nHalaman %d/%d\n\n", provider, query, page+1, totalPages)
 		for i, item := range visibleItems {
 			fallbackText += fmt.Sprintf("%d. %s\nSize: %s | Seeds: %s\n\n", start+i+1, item.Title, item.Size, item.Seeders)
 		}
 		fallbackEdit := tgbotapi.NewEditMessageText(chatID, messageID, fallbackText)
-		_, _ = s.Bot.Send(fallbackEdit)
+		_, _ = s.Send(fallbackEdit)
 	}
 }
 
@@ -316,7 +316,7 @@ func HandleSearchNavCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 		textRaw := fmt.Sprintf("🔍 Pencarian: %s\n\nPilih provider pencarian yang lebih stabil:", query)
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, textRaw)
 
-		if _, err := s.Bot.Send(editMsg); err != nil {
+		if _, err := s.Send(editMsg); err != nil {
 			slog.Warn("t_back edit error", "error", err)
 		}
 
@@ -391,11 +391,11 @@ func HandleSearchNavCallback(s *service.BotService, callback *tgbotapi.CallbackQ
 		editMsg := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, text)
 		editMsg.ParseMode = tgbotapi.ModeMarkdownV2
 
-		if _, err := s.Bot.Send(editMsg); err != nil {
+		if _, err := s.Send(editMsg); err != nil {
 			slog.Warn("Search item detail markdown error, using fallback", "error", err)
 			fallbackText := fmt.Sprintf("Detail Torrent:\n\n%s\nSize: %s\nMagnet:\n%s", title, size, cleanMagnet)
 			fallbackEdit := tgbotapi.NewEditMessageText(callback.Message.Chat.ID, callback.Message.MessageID, fallbackText)
-			_, _ = s.Bot.Send(fallbackEdit)
+			_, _ = s.Send(fallbackEdit)
 		}
 		_, _ = s.Bot.Request(tgbotapi.NewCallback(callback.ID, ""))
 	}

@@ -86,7 +86,7 @@ func (s *BotService) HandleViking(message *tgbotapi.Message, args string) {
 
 	msg := tgbotapi.NewMessage(message.Chat.ID, "❌ *Error*\n\nBerikan URL untuk di-upload ke ViKiNG FiLE.")
 	msg.ParseMode = MarkdownV2
-	_, _ = s.Bot.Send(msg)
+	_, _ = s.Send(msg)
 }
 
 func (s *BotService) UploadToViking(task *Task) error {
@@ -113,6 +113,10 @@ func (s *BotService) UploadToViking(task *Task) error {
 	initResp, err := s.vikingGetUploadURL(fileSize)
 	if err != nil {
 		return fmt.Errorf("%w: failed to get upload url: %v", domain.ErrExternal, err)
+	}
+
+	if initResp.NumberParts < 1 || len(initResp.URLs) != initResp.NumberParts {
+		return fmt.Errorf("%w: got %d upload urls for %d parts", domain.ErrExternal, len(initResp.URLs), initResp.NumberParts)
 	}
 
 	file, err := os.Open(filePath)

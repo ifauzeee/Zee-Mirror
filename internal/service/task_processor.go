@@ -180,7 +180,7 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 	slog.Info("Download engine returned", "taskID", task.ID, "error", err)
 
 	if err != nil {
-		if task.Status == StatusCancelled || errors.Is(err, context.Canceled) {
+		if task.IsCancelled() || errors.Is(err, context.Canceled) {
 			slog.Info("Task interrupted or cancelled", "taskID", task.ID)
 			s.cleanupTask(task)
 			return
@@ -205,7 +205,7 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 		return
 	}
 
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		s.cleanupTask(task)
 		return
 	}
@@ -215,7 +215,7 @@ func (s *BotService) executeDownloadEngine(engine downloader.DownloadEngine, tas
 
 func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 	slog.Info("HandlePostDownload called", "taskID", task.ID, "status", task.Status)
-	if task.Status == StatusCancelled {
+	if task.IsCancelled() {
 		s.cleanupTask(task)
 		return
 	}
@@ -235,7 +235,7 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 	}
 	task.FileName = filepath.Base(task.LocalPath)
 
-	if task.Unzip && (organizer.IsArchiveFile(task.LocalPath) || organizer.LooksLikeArchive(task.LocalPath)) {
+	if task.Unzip && !isDir(task.LocalPath) && (organizer.IsArchiveFile(task.LocalPath) || organizer.LooksLikeArchive(task.LocalPath)) {
 		if err := s.extractArchive(task); err != nil {
 			s.failTask(task, fmt.Sprintf("Extraction failed: %v", err))
 			s.cleanupTask(task)
@@ -243,7 +243,9 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 		}
 	}
 
-	if task.Zip {
+	// Telegram and Viking only take single files, so a folder goes there as one zip.
+	folder := isDir(task.LocalPath) && (task.Type == TypeLeech || task.Type == TypeYTDLPLeech || task.Type == TypeViking)
+	if task.Zip || folder {
 		if err := s.createZipArchive(task); err != nil {
 			s.failTask(task, fmt.Sprintf("Compression failed: %v", err))
 			s.cleanupTask(task)
@@ -276,7 +278,7 @@ func (s *BotService) HandlePostDownload(task *Task, outputDir string) {
 	}
 
 	if err != nil {
-		if task.Status == StatusCancelled {
+		if task.IsCancelled() {
 			s.cleanupTask(task)
 			return
 		}
@@ -345,6 +347,11 @@ func (s *BotService) retryTask(task *Task, originalErr string) bool {
 	return true
 }
 
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 func findDownloadedFile(dir string, quality string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -354,9 +361,13 @@ func findDownloadedFile(dir string, quality string) string {
 	var candidates []string
 	var audioFiles []string
 	var videoFiles []string
+	var dirs []string
 
 	for _, entry := range entries {
 		if entry.IsDir() {
+			if entry.Name() != "_zip" {
+				dirs = append(dirs, filepath.Join(dir, entry.Name()))
+			}
 			continue
 		}
 		name := entry.Name()
@@ -395,6 +406,11 @@ func findDownloadedFile(dir string, quality string) string {
 		if len(videoFiles) > 0 {
 			return getLargest(videoFiles)
 		}
+	}
+
+	// aria2 saves a torrent with several files as one folder.
+	if len(candidates) == 0 && len(dirs) == 1 {
+		return dirs[0]
 	}
 
 	if len(candidates) == 1 {

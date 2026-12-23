@@ -254,6 +254,12 @@ func (t *Task) Update(fn func()) {
 	fn()
 }
 
+func (t *Task) IsCancelled() bool {
+	t.Mu.RLock()
+	defer t.Mu.RUnlock()
+	return t.Status == StatusCancelled
+}
+
 func (t *Task) Read(fn func()) {
 	t.Mu.RLock()
 	defer t.Mu.RUnlock()

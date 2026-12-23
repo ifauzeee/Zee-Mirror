@@ -169,6 +169,7 @@ func (e *Engine) GetPlaylistMetadata(ctx context.Context, url string) (*download
 	if _, err := os.Stat(cookiesPath); err == nil {
 		args = append(args, "--cookies", cookiesPath)
 	}
+	args = append(args, "--", url)
 
 	output, err := e.runYTDLP(ctx, args...)
 	if err != nil {

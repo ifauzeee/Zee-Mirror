@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// taskDirRe matches task IDs (uuid[:12], e.g. "1a2b3c4d-5e6") and playlist sub-task
+// taskDirRe matches task IDs ("1a2b3c4d5e6f", before "1a2b3c4d-5e6") and playlist sub-task
 // IDs ("<id>_<n>"), which are also their folder names under DownloadDir.
-var taskDirRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{3}(_\d+)?$`)
+var taskDirRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{3}|[0-9a-f]{4})(_\d+)?$`)
 
 // IsTaskDirName reports whether a top-level DownloadDir entry was created by a task
 // or batch. Anything else (dashboard uploads, Bot API data) is not ours to delete.

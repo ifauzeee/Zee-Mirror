@@ -137,6 +137,9 @@ func SanitizeFileName(filename string) string {
 
 	if len(filename) > 200 {
 		ext := filepath.Ext(filename)
+		if len(ext) > 20 { // not a real extension
+			ext = ""
+		}
 		name := strings.TrimSuffix(filename, ext)
 		if len(name) > 200-len(ext) {
 			name = name[:200-len(ext)]

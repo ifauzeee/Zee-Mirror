@@ -143,6 +143,11 @@ func (s *BotService) IsAdmin(userID int64) bool {
 	return s.Auth.IsAdmin(userID)
 }
 
+// canManage reports whether the user may cancel something that belongs to ownerID.
+func (s *BotService) canManage(userID, ownerID int64) bool {
+	return userID == ownerID || s.IsAdmin(userID)
+}
+
 func (s *BotService) CheckQuota(userID int64) error {
 	return s.Auth.CheckQuota(userID)
 }

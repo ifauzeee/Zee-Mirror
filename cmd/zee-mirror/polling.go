@@ -44,7 +44,7 @@ func processUpdates(ctx context.Context, updates tgbotapi.UpdatesChannel, botSvc
 					msg := tgbotapi.NewMessage(update.Message.Chat.ID, service.GetErrorMessage("ACCESS DENIED", "Anda belum terautentikasi untuk menggunakan bot ini.\nSilakan hubungi Owner untuk mendapatkan akses."))
 					msg.ParseMode = tgbotapi.ModeMarkdownV2
 					msg.ReplyParameters.MessageID = update.Message.MessageID
-					_, _ = botSvc.Bot.Send(msg)
+					_, _ = botSvc.Send(msg)
 					continue
 				}
 				go func() {
