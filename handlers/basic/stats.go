@@ -29,10 +29,12 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 		return
 	}
 
+	waitingID := sendWaiting(s, message.Chat.ID, i18n.Pick(lang, "⏳ *Menghitung statistik\\.\\.\\.*", "⏳ *Crunching the statistics\\.\\.\\.*"))
+
 	ctx := context.Background()
 	stats, err := s.DB.GetBotStats(ctx)
 	if err != nil {
-		s.Reply(message, i18n.Pick(lang, "❌ *Gagal mengambil statistik*", "❌ *Could not load the statistics*"))
+		finishWaiting(s, message.Chat.ID, waitingID, i18n.Pick(lang, "❌ *Gagal mengambil statistik*", "❌ *Could not load the statistics*"))
 		return
 	}
 
@@ -54,6 +56,9 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = keyboard
 
+		if waitingID != 0 {
+			_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, waitingID))
+		}
 		sentMsg, err := s.Send(msg)
 		if err != nil {
 			slog.Error("Error sending stats photo", "error", err, "userID", message.From.ID)
@@ -68,6 +73,9 @@ func HandleStats(s *service.BotService, message *tgbotapi.Message) {
 			s.AutoDeleteMessage(message.Chat.ID, sentMsg.MessageID, 60*time.Second)
 		}
 	} else {
+		if waitingID != 0 {
+			_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, waitingID))
+		}
 		msg := tgbotapi.NewMessage(message.Chat.ID, text)
 		msg.ParseMode = tgbotapi.ModeMarkdownV2
 		msg.ReplyMarkup = keyboard
