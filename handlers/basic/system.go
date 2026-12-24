@@ -102,17 +102,46 @@ func HandleSpeed(s *service.BotService, message *tgbotapi.Message) {
 	}()
 }
 
+// sendWaiting posts an instant "working on it" message for slow commands and
+// returns its message ID so the handler can edit it into the real result.
+// Returns 0 when the waiting message could not be sent.
+func sendWaiting(s *service.BotService, chatID int64, text string) int {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ParseMode = tgbotapi.ModeMarkdownV2
+	sent, err := s.Send(msg)
+	if err != nil {
+		return 0
+	}
+	return sent.MessageID
+}
+
+// finishWaiting edits the waiting message into the final text, or sends a new
+// message when there is no waiting message to edit.
+func finishWaiting(s *service.BotService, chatID int64, waitingID int, text string) {
+	if waitingID != 0 {
+		edit := tgbotapi.NewEditMessageText(chatID, waitingID, text)
+		edit.ParseMode = tgbotapi.ModeMarkdownV2
+		if _, err := s.Send(edit); err == nil {
+			return
+		}
+	}
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ParseMode = tgbotapi.ModeMarkdownV2
+	_, _ = s.Send(msg)
+}
+
 func HandleSystem(s *service.BotService, message *tgbotapi.Message) {
 	if !s.IsAuthorized(message.From.ID) {
 		return
 	}
 
-	stats := s.GetSystemStats()
-	text := s.FormatSystemStats(s.GetUserLanguage(message.From.ID), stats)
+	lang := s.GetUserLanguage(message.From.ID)
+	waitingID := sendWaiting(s, message.Chat.ID, i18n.Pick(lang, "⏳ *Mengambil data sistem\\.\\.\\.*", "⏳ *Fetching system data\\.\\.\\.*"))
 
-	msg := tgbotapi.NewMessage(message.Chat.ID, text)
-	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(msg)
+	stats := s.GetSystemStats()
+	text := s.FormatSystemStats(lang, stats)
+
+	finishWaiting(s, message.Chat.ID, waitingID, text)
 }
 
 func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
@@ -121,11 +150,11 @@ func HandleHealth(s *service.BotService, message *tgbotapi.Message) {
 	}
 
 	lang := s.GetUserLanguage(message.From.ID)
+	waitingID := sendWaiting(s, message.Chat.ID, i18n.Pick(lang, "⏳ *Memeriksa kesehatan komponen\\.\\.\\.*", "⏳ *Checking component health\\.\\.\\.*"))
+
 	text := s.FormatHealthCheck(lang, s.PerformHealthChecks(lang))
 
-	msg := tgbotapi.NewMessage(message.Chat.ID, text)
-	msg.ParseMode = tgbotapi.ModeMarkdownV2
-	_, _ = s.Send(msg)
+	finishWaiting(s, message.Chat.ID, waitingID, text)
 }
 
 // HandleLogs sends the last lines of the log, or all of it for "/logs file".
