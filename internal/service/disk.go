@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -23,8 +27,61 @@ var (
 	diskCheckEvery = 2 * time.Second
 )
 
-// diskStats returns zeros if the disk cannot be read.
+var (
+	quotaCacheMu    sync.Mutex
+	quotaCacheUsed  uint64
+	quotaCacheAt    time.Time
+	quotaCacheValid bool
+)
+
+// quotaUsed sums file sizes under root, cached for a minute because walking
+// a proot filesystem is slow. It is the quota view of disk usage: on hosts
+// with a volume quota (Altare: 15 GiB) df reports the host disk instead.
+func quotaUsed(root string) uint64 {
+	quotaCacheMu.Lock()
+	defer quotaCacheMu.Unlock()
+	if quotaCacheValid && time.Since(quotaCacheAt) < time.Minute {
+		return quotaCacheUsed
+	}
+	var total uint64
+	_ = filepath.WalkDir(filepath.Clean(root), func(_ string, d fs.DirEntry, err error) error { // #nosec G703 -- operator-configured quota path (DISK_QUOTA_PATH), read-only size walk
+		if err != nil {
+			return nil
+		}
+		if d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil && info.Size() > 0 {
+				total += uint64(info.Size()) // #nosec G115 -- size checked positive
+			}
+		}
+		return nil
+	})
+	quotaCacheUsed, quotaCacheAt, quotaCacheValid = total, time.Now(), true
+	return total
+}
+
+// diskStats returns zeros if the disk cannot be read. When DISK_QUOTA_GB is
+// set, usage is measured against that quota by summing DISK_QUOTA_PATH
+// (default /root) instead of trusting df, which lies inside proot quotas.
 func (s *BotService) diskStats() disk.UsageStat {
+	if gb, err := strconv.ParseFloat(os.Getenv("DISK_QUOTA_GB"), 64); err == nil && gb > 0 {
+		root := os.Getenv("DISK_QUOTA_PATH")
+		if root == "" {
+			root = "/root"
+		}
+		total := uint64(gb * (1 << 30))
+		used := quotaUsed(root)
+		free := uint64(0)
+		if used < total {
+			free = total - used
+		}
+		return disk.UsageStat{
+			Path:        root,
+			Total:       total,
+			Used:        used,
+			Free:        free,
+			UsedPercent: float64(used) / float64(total) * 100,
+		}
+	}
 	if usage, err := diskUsage(s.TaskManager.DownloadDir); err == nil && usage != nil {
 		return *usage
 	}

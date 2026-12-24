@@ -242,12 +242,12 @@ func (r *RcloneUploader) GenerateRcloneLink(ctx context.Context, task *domain.Ta
 		remotePath = path.Join(r.cfg.Dest(), task.FileName)
 	}
 
+	task.RemoteURL = r.CloudLink(ctx, remotePath)
 	if r.cfg.IndexURL == "" {
-		task.RemoteURL = r.CloudLink(ctx, remotePath)
 		return
 	}
 	if !r.generateIDBasedIndexURL(ctx, task, remotePath) {
-		task.RemoteURL = utils.IndexLink(r.cfg.IndexURL, r.cfg.Dest(), remotePath)
+		task.IndexURL = utils.IndexLink(r.cfg.IndexURL, r.cfg.Dest(), remotePath)
 	}
 }
 
@@ -314,7 +314,7 @@ func (r *RcloneUploader) generateIDBasedIndexURL(ctx context.Context, task *doma
 		parentID = entry.ID
 	}
 
-	task.RemoteURL = fmt.Sprintf("%s/id/folder/%s/file/%s/%s", strings.TrimRight(r.cfg.IndexURL, "/"), parentID, file.ID, url.PathEscape(task.FileName))
+	task.IndexURL = fmt.Sprintf("%s/id/folder/%s/file/%s/%s", strings.TrimRight(r.cfg.IndexURL, "/"), parentID, file.ID, url.PathEscape(task.FileName))
 	return true
 }
 
