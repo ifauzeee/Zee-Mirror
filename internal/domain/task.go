@@ -56,6 +56,7 @@ type Task struct {
 	Dest              string
 	Dest2             string
 	RemoteURL         string
+	IndexURL          string
 	TelegramFileID    string
 	NotifyURL         string
 	Error             string
@@ -154,6 +155,7 @@ type TaskSnapshot struct {
 	Dest           string     `json:"dest,omitempty"`
 	Dest2          string     `json:"dest2,omitempty"`
 	RemoteURL      string     `json:"remoteURL"`
+	IndexURL       string     `json:"indexURL,omitempty"`
 	TelegramFileID string     `json:"telegramFileID,omitempty"`
 	NotifyURL      string     `json:"-"`
 	Error          string     `json:"error"`
@@ -200,6 +202,7 @@ func (t *Task) GetSnapshot() TaskSnapshot {
 		Dest:              t.Dest,
 		Dest2:             t.Dest2,
 		RemoteURL:         t.RemoteURL,
+		IndexURL:          t.IndexURL,
 		TelegramFileID:    t.TelegramFileID,
 		NotifyURL:         t.NotifyURL,
 		TotalSize:         t.TotalSize,

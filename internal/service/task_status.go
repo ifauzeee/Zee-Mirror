@@ -71,16 +71,19 @@ func (s *BotService) sendVideoWithThumbnail(task *Task, text string) bool {
 }
 
 func (s *BotService) buildCompletionKeyboard(lang string, snapshot domain.TaskSnapshot) *tgbotapi.InlineKeyboardMarkup {
-	if snapshot.Status != StatusCompleted || snapshot.RemoteURL == "" {
+	if snapshot.Status != StatusCompleted || (snapshot.RemoteURL == "" && snapshot.IndexURL == "") {
 		return nil
 	}
 
-	buttons := []tgbotapi.InlineKeyboardButton{
-		tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "☁️ Link Cloud", "☁️ Cloud Link"), snapshot.RemoteURL),
+	var buttons []tgbotapi.InlineKeyboardButton
+	if snapshot.RemoteURL != "" {
+		buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "☁️ Link Cloud", "☁️ Cloud Link"), snapshot.RemoteURL))
 	}
-
-	if s.Config.IndexURL != "" {
-		indexURL := utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), snapshot.RemotePath)
+	indexURL := snapshot.IndexURL
+	if indexURL == "" && s.Config.IndexURL != "" {
+		indexURL = utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), snapshot.RemotePath)
+	}
+	if indexURL != "" {
 		buttons = append(buttons, tgbotapi.NewInlineKeyboardButtonURL(i18n.Pick(lang, "🌐 Link Index", "🌐 Index Link"), indexURL))
 	}
 
