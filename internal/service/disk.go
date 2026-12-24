@@ -44,7 +44,7 @@ func quotaUsed(root string) uint64 {
 		return quotaCacheUsed
 	}
 	var total uint64
-	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(filepath.Clean(root), func(_ string, d fs.DirEntry, err error) error { // #nosec G703 -- operator-configured quota path (DISK_QUOTA_PATH), read-only size walk
 		if err != nil {
 			return nil
 		}
