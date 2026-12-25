@@ -146,6 +146,14 @@ func CalculateDirSize(path string) (int64, error) {
 	return size, err
 }
 
+// IndexFileLink is the index-site page of one file, addressed by Drive IDs:
+// /id/folder/<parentID>/file/<fileID>/<slug>. The slug is the lowercased name.
+func IndexFileLink(base, parentID, fileID, name string) string {
+	return fmt.Sprintf("%s/id/folder/%s/file/%s/%s",
+		strings.TrimRight(base, "/"), parentID, fileID,
+		url.PathEscape(strings.ToLower(name)))
+}
+
 // IndexLink is the page of a remote path on the index site, which shows the folder dest as its root.
 func IndexLink(base, dest, target string) string {
 	target = strings.ReplaceAll(target, "\\", "/")

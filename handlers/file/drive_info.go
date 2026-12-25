@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,9 +30,18 @@ func handleDriveFileInfoDetailed(s *service.BotService, lang string, chatID int6
 	}
 	// Only /share makes a file public.
 	link := ""
-	if s.Config.IndexURL != "" {
+	switch {
+	case s.Config.IndexURL != "" && file.ID != "":
+		parentID := "root"
+		if parent := path.Dir(targetPath); parent != "." && !strings.HasSuffix(parent, ":") {
+			if entry, err := statDrive(ctx, s, parent); err == nil && entry.ID != "" {
+				parentID = entry.ID
+			}
+		}
+		link = utils.IndexFileLink(s.Config.IndexURL, parentID, file.ID, filepath.Base(relPath))
+	case s.Config.IndexURL != "":
 		link = utils.IndexLink(s.Config.IndexURL, s.Config.Dest(), targetPath)
-	} else {
+	default:
 		link = s.RcloneUploader.CloudLink(ctx, targetPath)
 	}
 
