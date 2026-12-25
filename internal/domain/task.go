@@ -77,6 +77,7 @@ type Task struct {
 	PlaylistIndex     int
 	MessageID         int
 	ResultMessageID   int
+	QueueMessageID    int
 	ReplyMessageID    int
 	RetryCount        int
 	MaxRetries        int
@@ -177,6 +178,7 @@ type TaskSnapshot struct {
 	Connections       int           `json:"connections"`
 	ETA               time.Duration `json:"eta"`
 	ResultMessageID   int           `json:"resultMessageID"`
+	QueueMessageID    int           `json:"queueMessageID,omitempty"`
 	ReplyMessageID    int           `json:"replyMessageID"`
 	RetryCount        int           `json:"retryCount"`
 	MaxRetries        int           `json:"maxRetries"`
@@ -225,6 +227,7 @@ func (t *Task) GetSnapshot() TaskSnapshot {
 		Quality:           t.Quality,
 		OrigFileName:      t.OrigFileName,
 		ResultMessageID:   t.ResultMessageID,
+		QueueMessageID:    t.QueueMessageID,
 		ReplyMessageID:    t.ReplyMessageID,
 		RetryCount:        t.RetryCount,
 		MaxRetries:        t.MaxRetries,

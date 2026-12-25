@@ -26,6 +26,12 @@ func (s *BotService) updateTaskStatus(task *Task) {
 
 	s.UpdateSharedDashboard(snapshot.ChatID, false)
 
+	// Terminal status replaces the queued notice: remove the old message.
+	if snapshot.QueueMessageID != 0 {
+		_, _ = s.Bot.Request(tgbotapi.NewDeleteMessage(snapshot.ChatID, snapshot.QueueMessageID))
+		task.Update(func() { task.QueueMessageID = 0 })
+	}
+
 	lang := s.GetUserLanguage(snapshot.UserID)
 	text := buildTaskStatusText(lang, snapshot)
 

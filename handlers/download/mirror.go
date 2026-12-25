@@ -141,8 +141,10 @@ func handleTransfer(s *service.BotService, message *tgbotapi.Message, args strin
 		service.GetSuccessMessage(i18n.Pick(lang, "TASK MASUK ANTREAN", "TASK QUEUED"),
 			fmt.Sprintf("Task: `%s`\nFile: `%s`", task.ID, utils.EscapeMarkdownV2Code(fileName))))
 	confirmMsg.ParseMode = tgbotapi.ModeMarkdownV2
-	if _, err := s.Send(confirmMsg); err != nil {
+	if sent, err := s.Send(confirmMsg); err != nil {
 		slog.Error("Failed to send confirmation", "error", err, "taskID", task.ID)
+	} else {
+		task.Update(func() { task.QueueMessageID = sent.MessageID })
 	}
 
 	s.UpdateSharedDashboard(message.Chat.ID, true)
