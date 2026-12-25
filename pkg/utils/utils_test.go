@@ -735,3 +735,11 @@ func TestSafeFileName(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexFileLink(t *testing.T) {
+	got := IndexFileLink("https://www.zee-index.xyz/", "1uyeRMIhOjJqCqe0mt4hUEjqGt1GQrlvE", "1XYZYwZEIeN4KnVMqnnLopnUM_7X7Nj-j", "NGEFILM.STORE.Harusnya.Horror.2026.WEB-DL.1080p.mp4")
+	want := "https://www.zee-index.xyz/id/folder/1uyeRMIhOjJqCqe0mt4hUEjqGt1GQrlvE/file/1XYZYwZEIeN4KnVMqnnLopnUM_7X7Nj-j/ngefilm.store.harusnya.horror.2026.web-dl.1080p.mp4"
+	if got != want {
+		t.Fatalf("IndexFileLink = %q, want %q", got, want)
+	}
+}
